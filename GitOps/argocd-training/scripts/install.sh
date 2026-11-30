@@ -82,8 +82,8 @@ cat <<EOF
   * Watch the ApplicationSet generate 3 Applications:
       kubectl -n ${ARGOCD_NAMESPACE} get applications -w
 
-  * Open the Argo CD UI:
-      ./scripts/port-forward.sh        (then https://localhost:8443)
+  * Open the Argo CD UI (insecure mode = plain HTTP):
+      ./scripts/port-forward.sh        (then http://localhost:8080)
 
   * Get the admin password:
       ./scripts/get-password.sh
