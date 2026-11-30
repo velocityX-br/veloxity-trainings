@@ -4,36 +4,69 @@ metadata:
   name: podinfo
   namespace: argocd
 # =============================================================================
-# MULTI-CLUSTER, HELM-BASED deployment — the production-shaped version.
+# MATRIX, HELM-BASED, TOPOLOGY-AGNOSTIC deployment.
 #
-# Each environment (dev / staging / prod) is a SEPARATE Kubernetes cluster,
-# registered in Argo CD with a cluster Secret that carries:
-#     label  training = "true"        -> selected by the generator
-#     label  stage    = dev|staging|prod
-#     annot  git_url / revision / repo_base_path   -> data-driven source
+# This ONE manifest serves both topologies without edits:
 #
-# A single `clusters` generator selects every training cluster. The template
-# then uses each cluster's OWN `stage` label to pick:
-#     * the matching Helm values file  (values-<stage>.yaml)
-#     * the destination namespace      (podinfo-<stage>)
+#   LOCAL (training)  : a single cluster hosts all three stages. The in-cluster
+#                       destination is labelled stage-dev / stage-staging /
+#                       stage-prod = "true", so all three matrices match it and
+#                       Argo CD deploys dev/staging/prod into three namespaces
+#                       on the same cluster.
 #
-# This is the source repo's model: the ApplicationSet is generic, and the
-# per-environment identity lives on the cluster object. Adding a 4th cluster
-# (e.g. a second prod) requires only registering it with a `stage` label — no
-# change to this file. dev's chart can NEVER land on the prod cluster, because
-# the destination server is the cluster's own API endpoint.
+#   PRODUCTION        : three separate clusters, each labelled with only its own
+#                       stage (e.g. the prod cluster has stage-prod=true). Each
+#                       matrix then matches exactly one cluster, so every stage
+#                       lands on its own isolated cluster.
 #
-# The podinfo Helm chart lives in-repo at apps/podinfo-chart and is deployed
-# as a Helm source (改动 1: Argo CD deploys a Helm app, not Kustomize).
+# The difference between the two is ONLY how clusters are registered/labelled
+# (data), never this file. That is the source repo's model: generic
+# ApplicationSet, per-environment identity carried on the cluster object.
+#
+# Each generator below is a MATRIX of:
+#     list   (the stage + its Helm values file)
+#   × clusters (the clusters that opted in to that stage via a label)
+#
+# Everything source-related (repoURL / revision / base path) is read from the
+# selected cluster's annotations — fully data-driven.
 # =============================================================================
 spec:
   goTemplate: true
   goTemplateOptions: ["missingkey=error"]
   generators:
-    - clusters:
-        selector:
-          matchLabels:
-            training: "true"
+    # ----- dev -----
+    - matrix:
+        generators:
+          - list:
+              elements:
+                - stage: dev
+          - clusters:
+              selector:
+                matchLabels:
+                  training: "true"
+                  stage-dev: "true"
+    # ----- staging -----
+    - matrix:
+        generators:
+          - list:
+              elements:
+                - stage: staging
+          - clusters:
+              selector:
+                matchLabels:
+                  training: "true"
+                  stage-staging: "true"
+    # ----- prod -----
+    - matrix:
+        generators:
+          - list:
+              elements:
+                - stage: prod
+          - clusters:
+              selector:
+                matchLabels:
+                  training: "true"
+                  stage-prod: "true"
 
   syncPolicy:
     applicationsSync: create-update
@@ -41,25 +74,26 @@ spec:
 
   template:
     metadata:
-      # e.g. "podinfo-dev". {{.name}} is the Argo CD cluster name.
-      name: 'podinfo-{{index .metadata.labels "stage"}}'
+      # Unique per stage AND per cluster, so single- and multi-cluster both work.
+      #   local: podinfo-dev-in-cluster, podinfo-staging-in-cluster, ...
+      #   prod : podinfo-dev-dev, podinfo-prod-prod, ...
+      name: 'podinfo-{{.stage}}-{{.nameNormalized}}'
       namespace: argocd
     spec:
       project: default
       source:
         repoURL: '{{index .metadata.annotations "git_url"}}'
         targetRevision: '{{index .metadata.annotations "revision"}}'
-        # In-repo Helm chart. repo_base_path keeps the manifest portable.
         path: '{{index .metadata.annotations "repo_base_path"}}argocd-training/apps/podinfo-chart'
         helm:
-          releaseName: 'podinfo-{{index .metadata.labels "stage"}}'
-          # Pick the per-stage values file from the cluster's own stage label.
+          releaseName: 'podinfo-{{.stage}}'
           valueFiles:
-            - 'values-{{index .metadata.labels "stage"}}.yaml'
+            - 'values-{{.stage}}.yaml'
       destination:
-        # The cluster's own API server — this is what enforces isolation.
+        # The selected cluster's own API server. In production this is a
+        # different cluster per stage; locally it is the one in-cluster server.
         server: '{{.server}}'
-        namespace: 'podinfo-{{index .metadata.labels "stage"}}'
+        namespace: 'podinfo-{{.stage}}'
       syncPolicy:
         automated:
           prune: true

@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# teardown.sh — delete all 4 training kind clusters.
+# teardown.sh — delete the training kind cluster.
 set -euo pipefail
-for c in gitops-mgmt gitops-dev gitops-staging gitops-prod; do
-  if kind get clusters 2>/dev/null | grep -qx "$c"; then
-    echo "Deleting kind cluster '$c'..."
-    kind delete cluster --name "$c"
-  fi
-done
+CLUSTER_NAME="${CLUSTER_NAME:-gitops-training}"
+if kind get clusters 2>/dev/null | grep -qx "${CLUSTER_NAME}"; then
+  echo "Deleting kind cluster '${CLUSTER_NAME}'..."
+  kind delete cluster --name "${CLUSTER_NAME}"
+fi
 echo "Done."

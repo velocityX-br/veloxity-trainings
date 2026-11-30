@@ -27,6 +27,21 @@ server:
   # Keeps the setup portable — no NodePort/host-port juggling required.
   service:
     type: ClusterIP
+  # Relaxed probes: on a laptop running several kind clusters the API server can
+  # be slow, and the chart's tight defaults kill-restart the server under load.
+  # Generous thresholds keep training stable without changing behaviour.
+  livenessProbe:
+    enabled: true
+    initialDelaySeconds: 30
+    periodSeconds: 30
+    timeoutSeconds: 15
+    failureThreshold: 10
+  readinessProbe:
+    enabled: true
+    initialDelaySeconds: 30
+    periodSeconds: 30
+    timeoutSeconds: 15
+    failureThreshold: 10
 
 # The ApplicationSet controller is the heart of this training.
 applicationSet:
@@ -37,6 +52,16 @@ controller:
   replicas: 1
 repoServer:
   replicas: 1
+  readinessProbe:
+    initialDelaySeconds: 30
+    periodSeconds: 30
+    timeoutSeconds: 15
+    failureThreshold: 10
+  livenessProbe:
+    initialDelaySeconds: 30
+    periodSeconds: 30
+    timeoutSeconds: 15
+    failureThreshold: 10
 redis:
   enabled: true
 dex:
