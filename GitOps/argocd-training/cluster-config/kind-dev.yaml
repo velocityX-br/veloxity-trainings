@@ -1,0 +1,7 @@
+# dev WORKLOAD cluster. Single node — just enough to run podinfo (dev).
+# Isolated from staging/prod at the Kubernetes API level.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: gitops-dev
+nodes:
+  - role: control-plane

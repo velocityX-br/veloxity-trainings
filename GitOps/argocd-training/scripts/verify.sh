@@ -1,25 +1,33 @@
 #!/usr/bin/env bash
 # =============================================================================
-# verify.sh — Check that the GitOps pipeline is working end to end.
-# Prints the ApplicationSet, the 3 generated Applications and their sync/health,
-# and the podinfo pods per stage.
+# verify.sh — Check the multi-cluster GitOps pipeline end to end.
+# Shows the ApplicationSet, the generated Applications (one per cluster), and
+# the podinfo workload on EACH workload cluster.
 # =============================================================================
 set -euo pipefail
 ARGOCD_NAMESPACE="${ARGOCD_NAMESPACE:-argocd}"
+MGMT_CONTEXT="${MGMT_CONTEXT:-kind-gitops-mgmt}"
 
 say() { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
 
+say "Registered clusters in Argo CD"
+kubectl --context "${MGMT_CONTEXT}" -n "${ARGOCD_NAMESPACE}" get secret \
+  -l argocd.argoproj.io/secret-type=cluster -L stage,training 2>/dev/null \
+  || echo "  (none)"
+
 say "ApplicationSet"
-kubectl -n "${ARGOCD_NAMESPACE}" get applicationset podinfo 2>/dev/null \
-  || echo "  (not found yet — did the root app sync?)"
+kubectl --context "${MGMT_CONTEXT}" -n "${ARGOCD_NAMESPACE}" get applicationset podinfo 2>/dev/null \
+  || echo "  (not found yet)"
 
-say "Generated Applications (expect dev / staging / prod)"
-kubectl -n "${ARGOCD_NAMESPACE}" get applications \
-  -o custom-columns='NAME:.metadata.name,SYNC:.status.sync.status,HEALTH:.status.health.status,REVISION:.spec.source.targetRevision'
+say "Generated Applications (expect podinfo-dev / -staging / -prod)"
+kubectl --context "${MGMT_CONTEXT}" -n "${ARGOCD_NAMESPACE}" get applications \
+  -o custom-columns='NAME:.metadata.name,DEST:.spec.destination.server,SYNC:.status.sync.status,HEALTH:.status.health.status'
 
-for ns in podinfo-dev podinfo-staging podinfo-prod; do
-  say "Workload in namespace ${ns}"
-  kubectl -n "${ns}" get pods -o wide 2>/dev/null || echo "  (namespace not created yet)"
+for stage in dev staging prod; do
+  say "Workload on cluster gitops-${stage} (namespace podinfo-${stage})"
+  kubectl --context "kind-gitops-${stage}" -n "podinfo-${stage}" \
+    get deploy -o custom-columns='NAME:.metadata.name,READY:.status.readyReplicas,DESIRED:.spec.replicas' 2>/dev/null \
+    || echo "  (not deployed yet)"
 done
 
-say "Expected replica counts: dev=1, staging=2, prod=3"
+say "Expected replicas: dev=1, staging=2, prod=3 — each on its OWN cluster"

@@ -1,0 +1,27 @@
+# Default values for the podinfo training chart.
+# Per-stage overrides live in values-dev.yaml / values-staging.yaml / values-prod.yaml
+# and are selected by the ApplicationSet based on the target cluster's stage.
+
+replicaCount: 1
+
+image:
+  repository: ghcr.io/stefanprodan/podinfo
+  tag: "6.7.0"
+  pullPolicy: IfNotPresent
+
+# Shown in the podinfo UI so you can tell stages apart at a glance.
+ui:
+  color: "#34577c"
+  message: "podinfo (base)"
+
+service:
+  type: ClusterIP
+  port: 9898
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 32Mi
+  limits:
+    cpu: 100m
+    memory: 64Mi

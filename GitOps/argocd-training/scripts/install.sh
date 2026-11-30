@@ -1,95 +1,97 @@
 #!/usr/bin/env bash
 # =============================================================================
-# install.sh — Stand up the full Argo CD GitOps training environment.
+# install.sh — Stand up the MULTI-CLUSTER Argo CD GitOps training environment.
+#
+# Topology (4 kind clusters):
+#   gitops-mgmt     -> Argo CD (control plane only, no workloads)
+#   gitops-dev      -> podinfo (dev)      stage=dev
+#   gitops-staging  -> podinfo (staging)  stage=staging
+#   gitops-prod     -> podinfo (prod)     stage=prod
 #
 # Steps:
-#   1. Create a local kind cluster (3 nodes).
-#   2. Install Argo CD via Helm (ApplicationSet controller enabled).
-#   3. Register this repository as the data source on the in-cluster
-#      destination (annotations git_url / revision), then label it so the
-#      matrix ApplicationSet selects it.
-#   4. Apply the root app-of-apps, which pulls in the ApplicationSet from Git.
-#
-# After this, Git is the source of truth. Edit the overlays, push, and watch
-# Argo CD reconcile.
+#   1. Create the 4 kind clusters.
+#   2. Install Argo CD on the management cluster (Helm, ApplicationSet enabled).
+#   3. Register dev/staging/prod as remote clusters, each labelled with its
+#      stage and annotated with the data-driven Git source.
+#   4. Apply the root app-of-apps -> ApplicationSet -> one Helm Application per
+#      cluster, each pulling its own values-<stage>.yaml.
 #
 # Usage:
-#   ./install.sh                              # uses defaults below
+#   ./install.sh
 #   REPO_URL=https://github.com/you/repo.git REVISION=main ./install.sh
 # =============================================================================
 set -euo pipefail
 
-# ---- Config (override via environment) --------------------------------------
-CLUSTER_NAME="${CLUSTER_NAME:-gitops-training}"
 ARGOCD_NAMESPACE="${ARGOCD_NAMESPACE:-argocd}"
-ARGOCD_CHART_VERSION="${ARGOCD_CHART_VERSION:-10.20.0}"   # argo-cd Helm chart (Argo CD v3.6.x)
+ARGOCD_CHART_VERSION="${ARGOCD_CHART_VERSION:-10.20.0}"   # Argo CD v3.6.x
+MGMT_CONTEXT="kind-gitops-mgmt"
 
-# The Git repo and revision the ApplicationSet will pull manifests from.
-# REPLACE with your own fork/clone URL. The data-driven design means you only
-# change it HERE (an annotation on the cluster), never in the ApplicationSet.
 REPO_URL="${REPO_URL:-https://github.com/velocityX-br/veloxity-trainings.git}"
 REVISION="${REVISION:-main}"
-# Directory prefix inside the repo where argocd-training/ lives (trailing slash,
-# or empty if it is at the repo root). In this repo the tree is under GitOps/.
 REPO_BASE_PATH="${REPO_BASE_PATH:-GitOps/}"
-export REPO_URL REVISION REPO_BASE_PATH
+export REPO_URL REVISION REPO_BASE_PATH ARGOCD_NAMESPACE MGMT_CONTEXT
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+CFG="${ROOT_DIR}/cluster-config"
 
 say() { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
 
-# ---- 1. kind cluster --------------------------------------------------------
-if kind get clusters 2>/dev/null | grep -qx "${CLUSTER_NAME}"; then
-  say "kind cluster '${CLUSTER_NAME}' already exists, reusing it"
-else
-  say "Creating kind cluster '${CLUSTER_NAME}'"
-  kind create cluster --config "${ROOT_DIR}/cluster-config/kind-cluster.yaml"
-fi
-kubectl cluster-info --context "kind-${CLUSTER_NAME}" >/dev/null
+# ---- 1. kind clusters -------------------------------------------------------
+create_cluster() {
+  local name="$1" cfg="$2"
+  if kind get clusters 2>/dev/null | grep -qx "${name}"; then
+    say "kind cluster '${name}' already exists, reusing it"
+  else
+    say "Creating kind cluster '${name}'"
+    kind create cluster --config "${cfg}"
+  fi
+}
+create_cluster gitops-mgmt    "${CFG}/kind-mgmt.yaml"
+create_cluster gitops-dev     "${CFG}/kind-dev.yaml"
+create_cluster gitops-staging "${CFG}/kind-staging.yaml"
+create_cluster gitops-prod    "${CFG}/kind-prod.yaml"
 
-# ---- 2. Argo CD -------------------------------------------------------------
-say "Installing Argo CD (chart ${ARGOCD_CHART_VERSION})"
+# ---- 2. Argo CD on the management cluster -----------------------------------
+say "Installing Argo CD on ${MGMT_CONTEXT} (chart ${ARGOCD_CHART_VERSION})"
 helm repo add argo https://argoproj.github.io/argo-helm >/dev/null 2>&1 || true
 helm repo update argo >/dev/null
-helm upgrade --install argocd argo/argo-cd \
+helm --kube-context "${MGMT_CONTEXT}" upgrade --install argocd argo/argo-cd \
   --namespace "${ARGOCD_NAMESPACE}" --create-namespace \
   --version "${ARGOCD_CHART_VERSION}" \
-  --values "${ROOT_DIR}/cluster-config/argocd-values.yaml" \
+  --values "${CFG}/argocd-values.yaml" \
   --wait --timeout 10m
 
-say "Waiting for Argo CD components to be ready"
-kubectl -n "${ARGOCD_NAMESPACE}" rollout status deploy/argocd-server --timeout=5m
-kubectl -n "${ARGOCD_NAMESPACE}" rollout status deploy/argocd-applicationset-controller --timeout=5m
+kubectl --context "${MGMT_CONTEXT}" -n "${ARGOCD_NAMESPACE}" rollout status deploy/argocd-server --timeout=5m
+kubectl --context "${MGMT_CONTEXT}" -n "${ARGOCD_NAMESPACE}" rollout status deploy/argocd-applicationset-controller --timeout=5m
 
-# ---- 3. Data-driven registration of the destination cluster -----------------
-# Argo CD represents the in-cluster destination with a Secret named
-# "in-cluster" (we create/patch it). The matrix ApplicationSet reads git_url /
-# revision from its annotations and selects it via the `training=true` label —
-# exactly the mechanism used in the source GitOps repo.
-say "Registering in-cluster destination with repo metadata"
-"${SCRIPT_DIR}/register-cluster.sh"
+# ---- 3. Register the workload clusters --------------------------------------
+say "Registering dev/staging/prod as remote clusters"
+"${SCRIPT_DIR}/register-remote-clusters.sh"
 
 # ---- 4. Bootstrap root app --------------------------------------------------
 say "Applying root app-of-apps"
 sed -e "s#REPO_URL#${REPO_URL}#" -e "s#REVISION#${REVISION}#" \
     -e "s#REPO_BASE_PATH#${REPO_BASE_PATH}#" \
-  "${ROOT_DIR}/bootstrap/000-root-app.yaml" | kubectl apply -f -
+  "${ROOT_DIR}/bootstrap/000-root-app.yaml" | kubectl --context "${MGMT_CONTEXT}" apply -f -
 
 say "Done. Next steps:"
 cat <<EOF
 
-  * Watch the ApplicationSet generate 3 Applications:
-      kubectl -n ${ARGOCD_NAMESPACE} get applications -w
+  * Watch the ApplicationSet fan out (one Helm app per cluster):
+      kubectl --context ${MGMT_CONTEXT} -n ${ARGOCD_NAMESPACE} get applications -w
+
+  * Verify everything:
+      ./scripts/verify.sh
 
   * Open the Argo CD UI (insecure mode = plain HTTP):
       ./scripts/port-forward.sh        (then http://localhost:8080)
 
-  * Get the admin password:
+  * Admin password:
       ./scripts/get-password.sh
 
-  NOTE: Pulling manifests from
-      ${REPO_URL} @ ${REVISION} (base path '${REPO_BASE_PATH}')
-  To use a fork, re-run with:
-      REPO_URL=<git-url> REVISION=<branch> REPO_BASE_PATH=<prefix/> ./scripts/install.sh
+  * Open one podinfo stage (switches kube-context for you):
+      ./scripts/open-app.sh dev|staging|prod
+
+  Pulling manifests from ${REPO_URL} @ ${REVISION} (base '${REPO_BASE_PATH}')
 EOF

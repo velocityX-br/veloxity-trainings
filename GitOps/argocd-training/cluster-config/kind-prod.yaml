@@ -1,0 +1,6 @@
+# prod WORKLOAD cluster. Isolated from dev/staging at the Kubernetes API level.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: gitops-prod
+nodes:
+  - role: control-plane

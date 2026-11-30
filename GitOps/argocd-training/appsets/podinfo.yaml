@@ -4,89 +4,62 @@ metadata:
   name: podinfo
   namespace: argocd
 # =============================================================================
-# MATRIX GENERATOR — the core design copied from the source GitOps repository
-# (argocd/appsets/generic_services.yaml, core_services.yaml, ...).
+# MULTI-CLUSTER, HELM-BASED deployment — the production-shaped version.
 #
-# A matrix generator produces the CARTESIAN PRODUCT of its two child generators:
+# Each environment (dev / staging / prod) is a SEPARATE Kubernetes cluster,
+# registered in Argo CD with a cluster Secret that carries:
+#     label  training = "true"        -> selected by the generator
+#     label  stage    = dev|staging|prod
+#     annot  git_url / revision / repo_base_path   -> data-driven source
 #
-#     list   (WHAT to deploy)   ×   clusters (WHERE to deploy)
+# A single `clusters` generator selects every training cluster. The template
+# then uses each cluster's OWN `stage` label to pick:
+#     * the matching Helm values file  (values-<stage>.yaml)
+#     * the destination namespace      (podinfo-<stage>)
 #
-#   * The `list` generator enumerates the deployable units. Here each element is
-#     one podinfo stage (dev / staging / prod) with its own overlay `path` and
-#     target `namespace`.
+# This is the source repo's model: the ApplicationSet is generic, and the
+# per-environment identity lives on the cluster object. Adding a 4th cluster
+# (e.g. a second prod) requires only registering it with a `stage` label — no
+# change to this file. dev's chart can NEVER land on the prod cluster, because
+# the destination server is the cluster's own API endpoint.
 #
-#   * The `clusters` generator selects destination clusters by the LABELS on
-#     their Argo CD cluster Secret. In the source repo this is how a single
-#     ApplicationSet fans a service out across many Gardener shoots, gated on
-#     labels like `usecase`, `istio-ready`, etc.
-#
-# In this training we have ONE cluster (the local kind cluster, registered as
-# the in-cluster destination). The install script labels it `training=true`,
-# so the selector matches it once. The matrix therefore yields:
-#
-#     dev×kind, staging×kind, prod×kind   ->   3 Applications
-#
-# On a multi-cluster landscape you would add more clusters and the SAME file
-# would scale automatically — that is the whole point of the pattern.
-#
-# Everything that is environment-specific (repoURL, revision) is read from the
-# destination's metadata, exactly like the source repo's
-# `{{metadata.annotations.git_url}}` / `{{metadata.labels.revision}}`. This is
-# the "data-driven GitOps" idea: the ApplicationSet is generic, the data lives
-# on the cluster object.
+# The podinfo Helm chart lives in-repo at apps/podinfo-chart and is deployed
+# as a Helm source (改动 1: Argo CD deploys a Helm app, not Kustomize).
 # =============================================================================
 spec:
   goTemplate: true
   goTemplateOptions: ["missingkey=error"]
   generators:
-    - matrix:
-        generators:
-          # ----- WHAT: one element per deployment stage -----
-          - list:
-              elements:
-                - stage: dev
-                  overlay: overlays/dev
-                  namespace: podinfo-dev
-                - stage: staging
-                  overlay: overlays/staging
-                  namespace: podinfo-staging
-                - stage: prod
-                  overlay: overlays/prod
-                  namespace: podinfo-prod
-          # ----- WHERE: clusters selected by label -----
-          - clusters:
-              selector:
-                matchLabels:
-                  training: "true"
+    - clusters:
+        selector:
+          matchLabels:
+            training: "true"
 
-  # ApplicationSet-level sync behaviour (mirrors the source repo).
   syncPolicy:
     applicationsSync: create-update
     preserveResourcesOnDeletion: false
 
   template:
     metadata:
-      # e.g. "podinfo-dev-in-cluster". {{.name}} is the cluster's Argo CD name.
-      name: 'podinfo-{{.stage}}-{{.nameNormalized}}'
+      # e.g. "podinfo-dev". {{.name}} is the Argo CD cluster name.
+      name: 'podinfo-{{index .metadata.labels "stage"}}'
       namespace: argocd
     spec:
       project: default
       source:
-        # Read from the destination cluster's annotations — data-driven, so the
-        # template never hardcodes a repo. Matches the source repo convention.
         repoURL: '{{index .metadata.annotations "git_url"}}'
         targetRevision: '{{index .metadata.annotations "revision"}}'
-        # repo_base_path lets the SAME manifest live at any depth in a repo.
-        # It is read from the cluster annotation, so forking into a different
-        # directory layout is a data change, not a manifest edit. Here it is
-        # "GitOps/" because the training tree lives under GitOps/ in the repo.
-        path: '{{index .metadata.annotations "repo_base_path"}}argocd-training/apps/podinfo/{{.overlay}}'
+        # In-repo Helm chart. repo_base_path keeps the manifest portable.
+        path: '{{index .metadata.annotations "repo_base_path"}}argocd-training/apps/podinfo-chart'
+        helm:
+          releaseName: 'podinfo-{{index .metadata.labels "stage"}}'
+          # Pick the per-stage values file from the cluster's own stage label.
+          valueFiles:
+            - 'values-{{index .metadata.labels "stage"}}.yaml'
       destination:
+        # The cluster's own API server — this is what enforces isolation.
         server: '{{.server}}'
-        namespace: '{{.namespace}}'
-      # Per-Application sync policy — the conventions used throughout the source
-      # repo: prune + selfHeal, auto-create namespace, server-side apply, and a
-      # bounded retry/backoff.
+        namespace: 'podinfo-{{index .metadata.labels "stage"}}'
       syncPolicy:
         automated:
           prune: true
@@ -101,8 +74,6 @@ spec:
             factor: 2
             maxDuration: 3m
 
-  # Let operators temporarily toggle auto-sync on a single generated Application
-  # without the ApplicationSet immediately reverting it (source repo convention).
   ignoreApplicationDifferences:
     - jsonPointers:
         - /spec/syncPolicy/automated

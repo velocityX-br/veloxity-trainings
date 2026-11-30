@@ -1,14 +1,15 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: podinfo
+  name: {{ .Release.Name }}
   labels:
     app: podinfo
 spec:
-  type: ClusterIP
+  type: {{ .Values.service.type }}
   selector:
     app: podinfo
+    release: {{ .Release.Name }}
   ports:
     - name: http
-      port: 9898
+      port: {{ .Values.service.port }}
       targetPort: http

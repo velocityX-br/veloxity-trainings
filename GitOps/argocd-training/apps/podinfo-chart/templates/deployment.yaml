@@ -1,30 +1,34 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: podinfo
+  name: {{ .Release.Name }}
   labels:
     app: podinfo
+    stage: {{ .Values.ui.message | quote }}
 spec:
-  replicas: 1
+  replicas: {{ .Values.replicaCount }}
   selector:
     matchLabels:
       app: podinfo
+      release: {{ .Release.Name }}
   template:
     metadata:
       labels:
         app: podinfo
+        release: {{ .Release.Name }}
     spec:
       containers:
         - name: podinfo
-          image: ghcr.io/stefanprodan/podinfo:6.7.0
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
             - name: http
               containerPort: 9898
           env:
             - name: PODINFO_UI_COLOR
-              value: "#34577c"
+              value: {{ .Values.ui.color | quote }}
             - name: PODINFO_UI_MESSAGE
-              value: "podinfo (base)"
+              value: {{ .Values.ui.message | quote }}
           readinessProbe:
             httpGet:
               path: /readyz
@@ -34,9 +38,4 @@ spec:
               path: /healthz
               port: http
           resources:
-            requests:
-              cpu: 25m
-              memory: 32Mi
-            limits:
-              cpu: 100m
-              memory: 64Mi
+            {{- toYaml .Values.resources | nindent 12 }}

@@ -1,0 +1,5 @@
+# prod cluster overrides
+replicaCount: 3
+ui:
+  color: "#c62828"
+  message: "podinfo (prod)"
