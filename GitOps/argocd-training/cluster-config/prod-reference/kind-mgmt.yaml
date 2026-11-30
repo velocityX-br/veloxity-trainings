@@ -1,9 +1,0 @@
-# Management cluster for the Argo CD GitOps training.
-# Argo CD runs here. The dev/staging/prod WORKLOAD clusters are separate
-# (see kind-dev.yaml / kind-staging.yaml / kind-prod.yaml) and are registered
-# as remote clusters. Argo CD never runs workloads here — it only orchestrates.
-kind: Cluster
-apiVersion: kind.x-k8s.io/v1alpha4
-name: gitops-mgmt
-nodes:
-  - role: control-plane
