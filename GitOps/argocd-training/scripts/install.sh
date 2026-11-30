@@ -22,13 +22,17 @@ set -euo pipefail
 # ---- Config (override via environment) --------------------------------------
 CLUSTER_NAME="${CLUSTER_NAME:-gitops-training}"
 ARGOCD_NAMESPACE="${ARGOCD_NAMESPACE:-argocd}"
-ARGOCD_CHART_VERSION="${ARGOCD_CHART_VERSION:-7.7.11}"   # argo-cd Helm chart
+ARGOCD_CHART_VERSION="${ARGOCD_CHART_VERSION:-10.20.0}"   # argo-cd Helm chart (Argo CD v3.6.x)
 
 # The Git repo and revision the ApplicationSet will pull manifests from.
 # REPLACE with your own fork/clone URL. The data-driven design means you only
 # change it HERE (an annotation on the cluster), never in the ApplicationSet.
-REPO_URL="${REPO_URL:-https://REPLACE-ME.example.com/your-fork/veloxity-trainings.git}"
+REPO_URL="${REPO_URL:-https://github.com/velocityX-br/veloxity-trainings.git}"
 REVISION="${REVISION:-main}"
+# Directory prefix inside the repo where argocd-training/ lives (trailing slash,
+# or empty if it is at the repo root). In this repo the tree is under GitOps/.
+REPO_BASE_PATH="${REPO_BASE_PATH:-GitOps/}"
+export REPO_URL REVISION REPO_BASE_PATH
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -69,6 +73,7 @@ say "Registering in-cluster destination with repo metadata"
 # ---- 4. Bootstrap root app --------------------------------------------------
 say "Applying root app-of-apps"
 sed -e "s#REPO_URL#${REPO_URL}#" -e "s#REVISION#${REVISION}#" \
+    -e "s#REPO_BASE_PATH#${REPO_BASE_PATH}#" \
   "${ROOT_DIR}/bootstrap/000-root-app.yaml" | kubectl apply -f -
 
 say "Done. Next steps:"
@@ -83,7 +88,8 @@ cat <<EOF
   * Get the admin password:
       ./scripts/get-password.sh
 
-  NOTE: REPO_URL is currently '${REPO_URL}'.
-  If that is still the placeholder, re-run with your real repo:
-      REPO_URL=<your-git-url> REVISION=<branch-or-tag> ./scripts/install.sh
+  NOTE: Pulling manifests from
+      ${REPO_URL} @ ${REVISION} (base path '${REPO_BASE_PATH}')
+  To use a fork, re-run with:
+      REPO_URL=<git-url> REVISION=<branch> REPO_BASE_PATH=<prefix/> ./scripts/install.sh
 EOF

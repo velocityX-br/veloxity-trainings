@@ -16,7 +16,7 @@ spec:
   source:
     repoURL: REPO_URL
     targetRevision: REVISION
-    path: argocd-training/appsets
+    path: REPO_BASE_PATHargocd-training/appsets
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd

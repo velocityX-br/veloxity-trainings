@@ -17,6 +17,10 @@ set -euo pipefail
 ARGOCD_NAMESPACE="${ARGOCD_NAMESPACE:-argocd}"
 REPO_URL="${REPO_URL:-https://REPLACE-ME.example.com/your-fork/veloxity-trainings.git}"
 REVISION="${REVISION:-main}"
+# Directory prefix inside the repo where argocd-training/ lives (trailing slash,
+# or empty if argocd-training/ is at the repo root). For the training repo the
+# tree is at GitOps/argocd-training, so the default is "GitOps/".
+REPO_BASE_PATH="${REPO_BASE_PATH:-GitOps/}"
 
 # The in-cluster API endpoint Argo CD uses for the local cluster.
 cat <<EOF | kubectl apply -f -
@@ -33,6 +37,7 @@ metadata:
     # Read by the ApplicationSet template (data-driven GitOps):
     git_url: "${REPO_URL}"
     revision: "${REVISION}"
+    repo_base_path: "${REPO_BASE_PATH}"
 type: Opaque
 stringData:
   name: in-cluster
@@ -45,3 +50,4 @@ echo "Registered in-cluster destination:"
 echo "  label      training=true"
 echo "  annotation git_url=${REPO_URL}"
 echo "  annotation revision=${REVISION}"
+echo "  annotation repo_base_path=${REPO_BASE_PATH}"

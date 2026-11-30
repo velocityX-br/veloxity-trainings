@@ -76,7 +76,11 @@ spec:
         # template never hardcodes a repo. Matches the source repo convention.
         repoURL: '{{index .metadata.annotations "git_url"}}'
         targetRevision: '{{index .metadata.annotations "revision"}}'
-        path: 'argocd-training/apps/podinfo/{{.overlay}}'
+        # repo_base_path lets the SAME manifest live at any depth in a repo.
+        # It is read from the cluster annotation, so forking into a different
+        # directory layout is a data change, not a manifest edit. Here it is
+        # "GitOps/" because the training tree lives under GitOps/ in the repo.
+        path: '{{index .metadata.annotations "repo_base_path"}}argocd-training/apps/podinfo/{{.overlay}}'
       destination:
         server: '{{.server}}'
         namespace: '{{.namespace}}'
