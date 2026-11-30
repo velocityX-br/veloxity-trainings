@@ -1,5 +1,6 @@
 # prod cluster overrides
 replicaCount: 3
+stage: prod
 ui:
   color: "#c62828"
   message: "podinfo (prod)"

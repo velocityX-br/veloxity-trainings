@@ -4,6 +4,9 @@
 
 replicaCount: 1
 
+# Stage identity (also used as a Kubernetes label — keep it label-safe).
+stage: base
+
 image:
   repository: ghcr.io/stefanprodan/podinfo
   tag: "6.7.0"

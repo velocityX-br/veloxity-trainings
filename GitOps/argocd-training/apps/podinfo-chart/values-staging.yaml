@@ -1,5 +1,6 @@
 # staging cluster overrides
 replicaCount: 2
+stage: staging
 ui:
   color: "#ef6c00"
   message: "podinfo (staging)"

@@ -1,5 +1,6 @@
 # dev cluster overrides
 replicaCount: 1
+stage: dev
 ui:
   color: "#2e7d32"
   message: "podinfo (dev)"
