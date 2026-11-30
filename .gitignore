@@ -1,0 +1,3 @@
+# Nested git repositories kept independent from this repo
+/GitOps/sidevops-live-sni-gitops/
+/GitOps/testrepo-check/

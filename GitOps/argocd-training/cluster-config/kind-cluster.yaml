@@ -1,0 +1,11 @@
+# kind cluster for the Argo CD GitOps training.
+# One control-plane + two workers so students can see scheduling across nodes.
+# Argo CD UI and the sample app are reached with `kubectl port-forward`
+# (see scripts/port-forward.sh), so no host port mappings are required here.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: gitops-training
+nodes:
+  - role: control-plane
+  - role: worker
+  - role: worker

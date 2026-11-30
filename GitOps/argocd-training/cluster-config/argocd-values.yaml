@@ -1,0 +1,45 @@
+# Argo CD Helm values for the local training cluster.
+#
+# This mirrors the *conventions* of the source GitOps repository
+# (argocd/helm_charts/argocd) in a trimmed, offline-friendly form:
+#   - server runs in insecure mode behind a NodePort (no Istio/OAuth in training)
+#   - ApplicationSet controller enabled (the whole solution is ApplicationSet-driven)
+#   - resource tracking by annotation, matching the upstream behaviour
+#
+# In the real cluster the server is fronted by Istio + oauth2-proxy + Dex.
+# For training we expose it directly so there is nothing extra to install.
+
+global:
+  domain: argocd.training.local
+
+configs:
+  params:
+    # Terminate TLS at the browser-free NodePort; keeps the demo simple.
+    server.insecure: true
+  cm:
+    # Match upstream: track resources by annotation rather than label.
+    application.resourceTrackingMethod: annotation
+    # Allow the sample app's Helm/Kustomize sources without extra RBAC.
+    timeout.reconciliation: 60s
+
+server:
+  # Exposed via `kubectl port-forward` in training (scripts/port-forward.sh).
+  # Keeps the setup portable — no NodePort/host-port juggling required.
+  service:
+    type: ClusterIP
+
+# The ApplicationSet controller is the heart of this training.
+applicationSet:
+  enabled: true
+
+# Keep the footprint small for a laptop-sized kind cluster.
+controller:
+  replicas: 1
+repoServer:
+  replicas: 1
+redis:
+  enabled: true
+dex:
+  enabled: false
+notifications:
+  enabled: false

@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namePrefix: staging-
+labels:
+  - pairs:
+      stage: staging
+resources:
+  - ../../base
+patches:
+  - target:
+      kind: Deployment
+      name: podinfo
+    patch: |
+      - op: replace
+        path: /spec/replicas
+        value: 2
+      - op: replace
+        path: /spec/template/spec/containers/0/env/0/value
+        value: "#ef6c00"
+      - op: replace
+        path: /spec/template/spec/containers/0/env/1/value
+        value: "podinfo (staging)"

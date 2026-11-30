@@ -1,0 +1,104 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: podinfo
+  namespace: argocd
+# =============================================================================
+# MATRIX GENERATOR — the core design copied from the source GitOps repository
+# (argocd/appsets/generic_services.yaml, core_services.yaml, ...).
+#
+# A matrix generator produces the CARTESIAN PRODUCT of its two child generators:
+#
+#     list   (WHAT to deploy)   ×   clusters (WHERE to deploy)
+#
+#   * The `list` generator enumerates the deployable units. Here each element is
+#     one podinfo stage (dev / staging / prod) with its own overlay `path` and
+#     target `namespace`.
+#
+#   * The `clusters` generator selects destination clusters by the LABELS on
+#     their Argo CD cluster Secret. In the source repo this is how a single
+#     ApplicationSet fans a service out across many Gardener shoots, gated on
+#     labels like `usecase`, `istio-ready`, etc.
+#
+# In this training we have ONE cluster (the local kind cluster, registered as
+# the in-cluster destination). The install script labels it `training=true`,
+# so the selector matches it once. The matrix therefore yields:
+#
+#     dev×kind, staging×kind, prod×kind   ->   3 Applications
+#
+# On a multi-cluster landscape you would add more clusters and the SAME file
+# would scale automatically — that is the whole point of the pattern.
+#
+# Everything that is environment-specific (repoURL, revision) is read from the
+# destination's metadata, exactly like the source repo's
+# `{{metadata.annotations.git_url}}` / `{{metadata.labels.revision}}`. This is
+# the "data-driven GitOps" idea: the ApplicationSet is generic, the data lives
+# on the cluster object.
+# =============================================================================
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - matrix:
+        generators:
+          # ----- WHAT: one element per deployment stage -----
+          - list:
+              elements:
+                - stage: dev
+                  overlay: overlays/dev
+                  namespace: podinfo-dev
+                - stage: staging
+                  overlay: overlays/staging
+                  namespace: podinfo-staging
+                - stage: prod
+                  overlay: overlays/prod
+                  namespace: podinfo-prod
+          # ----- WHERE: clusters selected by label -----
+          - clusters:
+              selector:
+                matchLabels:
+                  training: "true"
+
+  # ApplicationSet-level sync behaviour (mirrors the source repo).
+  syncPolicy:
+    applicationsSync: create-update
+    preserveResourcesOnDeletion: false
+
+  template:
+    metadata:
+      # e.g. "podinfo-dev-in-cluster". {{.name}} is the cluster's Argo CD name.
+      name: 'podinfo-{{.stage}}-{{.nameNormalized}}'
+      namespace: argocd
+    spec:
+      project: default
+      source:
+        # Read from the destination cluster's annotations — data-driven, so the
+        # template never hardcodes a repo. Matches the source repo convention.
+        repoURL: '{{index .metadata.annotations "git_url"}}'
+        targetRevision: '{{index .metadata.annotations "revision"}}'
+        path: 'argocd-training/apps/podinfo/{{.overlay}}'
+      destination:
+        server: '{{.server}}'
+        namespace: '{{.namespace}}'
+      # Per-Application sync policy — the conventions used throughout the source
+      # repo: prune + selfHeal, auto-create namespace, server-side apply, and a
+      # bounded retry/backoff.
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+          - ServerSideApply=true
+        retry:
+          limit: 5
+          backoff:
+            duration: 5s
+            factor: 2
+            maxDuration: 3m
+
+  # Let operators temporarily toggle auto-sync on a single generated Application
+  # without the ApplicationSet immediately reverting it (source repo convention).
+  ignoreApplicationDifferences:
+    - jsonPointers:
+        - /spec/syncPolicy/automated

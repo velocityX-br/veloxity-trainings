@@ -1,0 +1,28 @@
+# Root "app-of-apps" — mirrors argocd/bootstrap/000-root-app.yaml from the source repo.
+#
+# This single Application points Argo CD at the `appsets/` directory. Everything
+# else (the ApplicationSets, and the workload Applications they generate) flows
+# from here. This is the only object you apply by hand; after that, Git is the
+# source of truth.
+#
+# The install script substitutes REPO_URL and REVISION before applying.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: 000-root-app
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: REPO_URL
+    targetRevision: REVISION
+    path: argocd-training/appsets
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
