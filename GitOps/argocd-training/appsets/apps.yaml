@@ -19,7 +19,8 @@ metadata:
 #
 #   - Clusters are selected BY LABEL on their Argo CD cluster Secret, templated
 #     from the discovered file's own fields:
-#       training=true  AND  tenant-<tenant>=true  AND  stage-<stage>=true
+#       training=true  AND  <tenant>=true  AND  stage-<stage>=true
+#       (<tenant> is the directory name under apps/, e.g. tenant-a)
 #     A cluster only receives a unit if it opted in to BOTH that tenant AND that
 #     stage. This label intersection IS the multi-tenancy placement boundary.
 #
@@ -30,7 +31,7 @@ metadata:
 #
 # Source coordinates for the deployed chart (repoURL / revision / base path) are
 # read from the SELECTED CLUSTER's annotations. Per-tenant RBAC / namespace /
-# repo isolation is enforced by the AppProject tenant-<tenant> (projects.yaml).
+# repo isolation is enforced by the AppProject named <tenant> (projects.yaml).
 #
 # NOTE: the git files generator needs a literal repo to SCAN for apps. Because
 # this file is synced by the root app straight from Git, the scan repo is a
@@ -54,7 +55,7 @@ spec:
               selector:
                 matchLabels:
                   training: "true"
-                  tenant-{{.tenant}}: "true"
+                  {{.tenant}}: "true"
                   stage-{{.stage}}: "true"
 
   syncPolicy:
@@ -73,7 +74,7 @@ spec:
         stage: '{{.stage}}'
     spec:
       # Per-tenant project enforces the multi-tenancy boundary.
-      project: 'tenant-{{.tenant}}'
+      project: '{{.tenant}}'
       source:
         repoURL: '{{index .metadata.annotations "git_url"}}'
         targetRevision: '{{index .metadata.annotations "revision"}}'

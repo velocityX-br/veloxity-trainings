@@ -13,7 +13,7 @@ say() { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
 say "Registered cluster(s) in Argo CD"
 kubectl -n "${ARGOCD_NAMESPACE}" get secret \
   -l argocd.argoproj.io/secret-type=cluster \
-  -L training,tenant-tenant-a,tenant-tenant-b,stage-dev,stage-staging,stage-prod 2>/dev/null || echo "  (none)"
+  -L training,tenant-a,tenant-b,stage-dev,stage-staging,stage-prod 2>/dev/null || echo "  (none)"
 
 say "AppProjects (tenant isolation boundaries)"
 kubectl -n "${ARGOCD_NAMESPACE}" get appproject tenant-a tenant-b 2>/dev/null || echo "  (not found yet)"

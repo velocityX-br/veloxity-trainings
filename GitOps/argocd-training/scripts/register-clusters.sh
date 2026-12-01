@@ -44,8 +44,8 @@ metadata:
     training: "true"
     # This single cluster opts in to all tenants AND all stages, so every
     # discovered app (tenant-a/podinfo, tenant-b/frontend) deploys here.
-    tenant-tenant-a: "true"
-    tenant-tenant-b: "true"
+    tenant-a: "true"
+    tenant-b: "true"
     stage-dev: "true"
     stage-staging: "true"
     stage-prod: "true"
@@ -76,11 +76,11 @@ register_one_remote() {
   for pair in ${STAGE_TENANTS:-}; do
     [ "${pair%%=*}" = "${stage}" ] && tenants="${pair##*=}"
   done
-  # Build the tenant-<name>: "true" label lines.
+  # Build the <tenant>: "true" label lines (tenant == apps/ dir name, e.g. tenant-a).
   local tenant_labels=""
   local IFS=','
   for t in ${tenants}; do
-    tenant_labels+=$'\n'"    tenant-${t}: \"true\""
+    tenant_labels+=$'\n'"    ${t}: \"true\""
   done
   unset IFS
 
@@ -153,4 +153,4 @@ esac
 say "Cluster Secrets in Argo CD"
 kubectl -n "${ARGOCD_NAMESPACE}" get secret \
   -l argocd.argoproj.io/secret-type=cluster \
-  -L training,tenant-tenant-a,tenant-tenant-b,stage-dev,stage-staging,stage-prod 2>/dev/null || true
+  -L training,tenant-a,tenant-b,stage-dev,stage-staging,stage-prod 2>/dev/null || true

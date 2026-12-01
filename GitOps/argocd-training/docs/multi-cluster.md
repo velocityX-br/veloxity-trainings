@@ -20,7 +20,7 @@ the AppProjects, or the root app.
 
 | Dimension | Carried by | Example |
 |---|---|---|
-| **Tenant** | `apps/<tenant>/…` + cluster label `tenant-<tenant>` + AppProject `tenant-<tenant>` | `tenant-a`, `tenant-b` |
+| **Tenant** | `apps/<tenant>/…` + cluster label `<tenant>` + AppProject `<tenant>` | `tenant-a`, `tenant-b` |
 | **App** | `apps/<tenant>/<app>-chart` (a Helm chart) | `podinfo`, `frontend` |
 | **Stage** | `apps/<tenant>/<app>-chart/envs/<stage>.json` + `values-<stage>.yaml` + cluster label `stage-<stage>` | `dev`, `staging`, `prod` |
 | **Where it runs** | cluster Secret labels (the intersection of the above) | in-cluster / dev / prod clusters |
@@ -37,7 +37,7 @@ deployed automatically; **the ApplicationSet never changes.**
 
 ```
 units   = git files[ apps/*/*/envs/*.json ]   (one {tenant,app,stage} per file)
-targets = clusters{ training=true, tenant-<tenant>=true, stage-<stage>=true }
+targets = clusters{ training=true, <tenant>=true, stage-<stage>=true }
 result  = units × targets
 ```
 
@@ -49,9 +49,9 @@ label intersection is the multi-tenancy **placement** boundary.
 
 The template then:
 
-- sets `project: tenant-<tenant>` so the **AppProject** (`appsets/projects.yaml`)
+- sets `project: <tenant>` so the **AppProject** (`appsets/projects.yaml`)
   enforces the **isolation** boundary (allowed repo, allowed destination
-  namespaces `tenant-<tenant>-*`), and
+  namespaces `<tenant>-*`), and
 - reads `git_url` / `revision` / `repo_base_path` from the selected cluster's
   **annotations** (data-driven source), and
 - deploys `apps/<tenant>/<app>-chart` with `values-<stage>.yaml`, into namespace
@@ -66,7 +66,7 @@ One cluster, registered once with **all tenants + all stages**:
 ```
 Secret in-cluster
   labels: training=true,
-          tenant-tenant-a=true, tenant-tenant-b=true,
+          tenant-a=true, tenant-b=true,
           stage-dev=true, stage-staging=true, stage-prod=true
   server: https://kubernetes.default.svc
 ```
@@ -92,9 +92,9 @@ by `install.sh`).
 Separate clusters, each registered with only the tenant(s)/stage(s) it hosts:
 
 ```
-Secret cluster-dev      labels: training=true, tenant-tenant-a=true, tenant-tenant-b=true, stage-dev=true
-Secret cluster-staging  labels: training=true, tenant-tenant-a=true,                       stage-staging=true
-Secret cluster-prod     labels: training=true, tenant-tenant-a=true, tenant-tenant-b=true, stage-prod=true
+Secret cluster-dev      labels: training=true, tenant-a=true, tenant-b=true, stage-dev=true
+Secret cluster-staging  labels: training=true, tenant-a=true,                       stage-staging=true
+Secret cluster-prod     labels: training=true, tenant-a=true, tenant-b=true, stage-prod=true
 ```
 
 Each unit now matches only the clusters whose tenant **and** stage labels it
@@ -140,7 +140,7 @@ pieces of information:
 | **API server URL** | `stringData.server` | The cluster's API endpoint, reachable from the Argo CD pods, e.g. `https://api.<shoot>.<project>.shoot.<region>.<domain>` |
 | **CA bundle** | `config.tlsClientConfig.caData` (base64) | The cluster API server's CA, so Argo CD can verify TLS. Use `tlsClientConfig.insecure: true` only for throwaway labs. |
 | **Credential** | `config.bearerToken` (or `execProviderConfig`) | How Argo CD authenticates — a ServiceAccount token, or a short-lived token from an exec credential plugin. |
-| **Stage + tenant labels** | `metadata.labels` `stage-<env>: "true"`, `tenant-<tenant>: "true"`, plus `training: "true"` | Selects which unit(s) target this cluster. The stage×tenant label intersection = placement + isolation. |
+| **Stage + tenant labels** | `metadata.labels` `stage-<env>: "true"`, `<tenant>: "true"`, plus `training: "true"` | Selects which unit(s) target this cluster. The stage×tenant label intersection = placement + isolation. |
 | **Source data** | `metadata.annotations` `git_url` / `revision` / `repo_base_path` | Data-driven source coordinates the template reads. |
 
 Minimal shape of a production cluster Secret:
@@ -155,8 +155,8 @@ metadata:
     argocd.argoproj.io/secret-type: cluster   # required: marks this as a cluster
     training: "true"
     stage-prod: "true"                         # which stage this cluster hosts
-    tenant-tenant-a: "true"                    # which tenant(s) this cluster hosts
-    tenant-tenant-b: "true"
+    tenant-a: "true"                    # which tenant(s) this cluster hosts
+    tenant-b: "true"
   annotations:
     git_url: "https://github.com/<you>/veloxity-trainings.git"
     revision: "main"
@@ -183,7 +183,7 @@ kubeconfig context). Equivalent manual / CLI paths:
   ```bash
   argocd cluster add <kube-context> --name prod
   # then label/annotate the generated Secret:
-  kubectl -n argocd label   secret cluster-prod training=true stage-prod=true tenant-tenant-a=true tenant-tenant-b=true
+  kubectl -n argocd label   secret cluster-prod training=true stage-prod=true tenant-a=true tenant-b=true
   kubectl -n argocd annotate secret cluster-prod \
     git_url=<repo> revision=main repo_base_path=GitOps/
   ```
