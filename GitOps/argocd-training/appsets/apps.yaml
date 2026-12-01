@@ -1,0 +1,106 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: tenant-apps
+  namespace: argocd
+# =============================================================================
+# MULTI-TENANT, MULTI-APP, MULTI-CLUSTER deployment.
+#
+# This ONE manifest fans every app under apps/<tenant>/<chart>-chart out across
+# the clusters that opted in, per stage. It is fully DATA-DRIVEN and never needs
+# to change when you add an app, a stage, or a cluster:
+#
+#   - Apps/stages are DISCOVERED from Git. A `git files` generator reads every
+#     apps/*/*/envs/*.json; each file is one deployable unit and declares
+#     { tenant, app, stage }. Add a new chart + an envs/<stage>.json and it is
+#     deployed automatically. Delete a stage file to retire that environment.
+#     (tenant-b/frontend ships only dev.json + prod.json — no staging — which
+#      shows per-app, per-stage opt-in.)
+#
+#   - Clusters are selected BY LABEL on their Argo CD cluster Secret, templated
+#     from the discovered file's own fields:
+#       training=true  AND  tenant-<tenant>=true  AND  stage-<stage>=true
+#     A cluster only receives a unit if it opted in to BOTH that tenant AND that
+#     stage. This label intersection IS the multi-tenancy placement boundary.
+#
+#   LOCAL (training)  : one cluster labelled with all tenants + all stages, so
+#                       every unit lands in its own namespace on that cluster.
+#   PRODUCTION        : clusters labelled with only the tenant(s)/stage(s) they
+#                       host, so each unit lands on its isolated target cluster.
+#
+# Source coordinates for the deployed chart (repoURL / revision / base path) are
+# read from the SELECTED CLUSTER's annotations. Per-tenant RBAC / namespace /
+# repo isolation is enforced by the AppProject tenant-<tenant> (projects.yaml).
+#
+# NOTE: the git files generator needs a literal repo to SCAN for apps. Because
+# this file is synced by the root app straight from Git, the scan repo is a
+# committed literal (the training repo). If you fork, update repoURL/revision
+# below. The DEPLOYED chart's source still comes from the selected cluster's
+# annotations, so per-cluster source overrides keep working.
+# =============================================================================
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    # matrix = (every envs/<stage>.json) × (clusters matching that unit's labels)
+    - matrix:
+        generators:
+          - git:
+              repoURL: https://github.com/velocityX-br/veloxity-trainings.git
+              revision: test/argocd-multitenant
+              files:
+                - path: GitOps/argocd-training/apps/*/*/envs/*.json
+          - clusters:
+              selector:
+                matchLabels:
+                  training: "true"
+                  tenant-{{.tenant}}: "true"
+                  stage-{{.stage}}: "true"
+
+  syncPolicy:
+    applicationsSync: create-update
+    preserveResourcesOnDeletion: false
+
+  template:
+    metadata:
+      # Unique per tenant/app/stage AND per cluster.
+      #   local: podinfo-dev-in-cluster, frontend-prod-in-cluster, ...
+      name: '{{.app}}-{{.stage}}-{{.nameNormalized}}'
+      namespace: argocd
+      labels:
+        tenant: '{{.tenant}}'
+        app: '{{.app}}'
+        stage: '{{.stage}}'
+    spec:
+      # Per-tenant project enforces the multi-tenancy boundary.
+      project: 'tenant-{{.tenant}}'
+      source:
+        repoURL: '{{index .metadata.annotations "git_url"}}'
+        targetRevision: '{{index .metadata.annotations "revision"}}'
+        path: '{{index .metadata.annotations "repo_base_path"}}argocd-training/apps/{{.tenant}}/{{.app}}-chart'
+        helm:
+          releaseName: '{{.app}}-{{.stage}}'
+          valueFiles:
+            - 'values-{{.stage}}.yaml'
+      destination:
+        # The selected cluster's own API server. In production this is a
+        # different cluster per tenant/stage; locally it is the in-cluster one.
+        server: '{{.server}}'
+        namespace: '{{.tenant}}-{{.app}}-{{.stage}}'
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+          - ServerSideApply=true
+        retry:
+          limit: 5
+          backoff:
+            duration: 5s
+            factor: 2
+            maxDuration: 3m
+
+  ignoreApplicationDifferences:
+    - jsonPointers:
+        - /spec/syncPolicy/automated

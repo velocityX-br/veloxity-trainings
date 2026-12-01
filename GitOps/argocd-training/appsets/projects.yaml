@@ -1,0 +1,60 @@
+# =============================================================================
+# AppProjects — the multi-tenancy ISOLATION boundary.
+#
+# The tenant-apps ApplicationSet sets `project: tenant-<tenant>` on every
+# generated Application. Each AppProject below constrains what that tenant's
+# Applications may do:
+#
+#   - sourceRepos   : which Git repo(s) the tenant may deploy from
+#   - destinations  : which clusters + namespaces the tenant may deploy INTO
+#                     (namespaces are prefixed with the tenant name)
+#   - cluster/namespace resource whitelists : what kinds of objects are allowed
+#
+# This is what turns "many apps on many clusters" into real MULTI-TENANCY:
+# tenant-a can never deploy into tenant-b's namespaces, or from an unapproved
+# repo, even though both are driven by the same generic ApplicationSet.
+#
+# Namespaces follow the convention <tenant>-<app>-<stage>, matching the
+# destination.namespace in appsets/apps.yaml.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: tenant-a
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: Tenant A — owns the podinfo app (dev/staging/prod).
+  sourceRepos:
+    - https://github.com/velocityX-br/veloxity-trainings.git
+  destinations:
+    - server: '*'
+      namespace: 'tenant-a-*'
+  clusterResourceWhitelist:
+    - group: ''
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - group: '*'
+      kind: '*'
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: tenant-b
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: Tenant B — owns the frontend app (dev/prod only).
+  sourceRepos:
+    - https://github.com/velocityX-br/veloxity-trainings.git
+  destinations:
+    - server: '*'
+      namespace: 'tenant-b-*'
+  clusterResourceWhitelist:
+    - group: ''
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - group: '*'
+      kind: '*'
