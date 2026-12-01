@@ -55,8 +55,8 @@ spec:
               selector:
                 matchLabels:
                   training: "true"
-                  {{.tenant}}: "true"
-                  stage-{{.stage}}: "true"
+                  '{{.tenant}}': "true"
+                  'stage-{{.stage}}': "true"
 
   syncPolicy:
     applicationsSync: create-update
