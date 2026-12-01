@@ -1,4 +1,4 @@
-# Default values for the frontend training chart (tenant-b).
+# Default values for the frontend training chart.
 # Per-stage overrides live in values-dev.yaml / values-prod.yaml and are
 # selected by the ApplicationSet based on the target cluster's stage.
 

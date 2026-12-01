@@ -2,19 +2,19 @@
 # =============================================================================
 # install.sh — Stand up the Argo CD GitOps training on a SINGLE kind cluster.
 #
-# The architecture is multi-tenant + multi-app + multi-cluster capable (see
+# The architecture is multi-app + multi-environment + multi-cluster capable (see
 # docs/multi-cluster.md and scripts/register-clusters.sh MODE=prod). For a laptop
-# we run ONE cluster and host every tenant/app/stage in its own namespace. The
+# we run ONE cluster and host every app/stage in its own namespace. The
 # SAME ApplicationSet, AppProjects, and Helm charts are used in both topologies
 # — only cluster registration (labels) differs.
 #
 # Steps:
 #   1. Create one kind cluster.
 #   2. Install Argo CD (Helm, ApplicationSet controller enabled).
-#   3. Register the in-cluster destination with ALL tenant + stage labels + the
+#   3. Register the in-cluster destination with ALL stage labels + the
 #      data-driven Git source annotations (MODE=local).
 #   4. Apply the root app-of-apps -> AppProjects + the tenant-apps ApplicationSet
-#      -> one Helm Application per discovered tenant/app/stage, each pulling its
+#      -> one Helm Application per discovered app/stage, each pulling its
 #      own values-<stage>.yaml.
 #
 # Usage:
@@ -74,7 +74,7 @@ sed -e "s#REPO_URL#${REPO_URL}#" -e "s#REVISION#${REVISION}#" \
 say "Done. Next steps:"
 cat <<EOF
 
-  * Watch the ApplicationSet fan out into one Helm app per tenant/app/stage:
+  * Watch the ApplicationSet fan out into one Helm app per app/stage:
       kubectl -n ${ARGOCD_NAMESPACE} get applications -w
 
   * Verify everything:
@@ -85,8 +85,8 @@ cat <<EOF
       ./scripts/get-password.sh        (admin password)
 
   * Open one workload:
-      ./scripts/open-app.sh tenant-a podinfo  dev
-      ./scripts/open-app.sh tenant-b frontend prod
+      ./scripts/open-app.sh podinfo  dev
+      ./scripts/open-app.sh frontend prod
 
   Pulling manifests from ${REPO_URL} @ ${REVISION} (base '${REPO_BASE_PATH}')
   For the multi-cluster (production) topology see docs/multi-cluster.md.

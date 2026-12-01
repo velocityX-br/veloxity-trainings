@@ -1,36 +1,41 @@
 # =============================================================================
-# AppProjects — the multi-tenancy ISOLATION boundary.
+# AppProjects — the ENVIRONMENT isolation boundary.
 #
-# The tenant-apps ApplicationSet sets `project: tenant-<tenant>` on every
-# generated Application. Each AppProject below constrains what that tenant's
-# Applications may do:
+# In this layout the isolation dimension is the ENVIRONMENT (dev / staging /
+# prod), NOT the owning team. Every component (podinfo, frontend, ...) deployed
+# into a given environment shares that environment's AppProject.
 #
-#   - sourceRepos   : which Git repo(s) the tenant may deploy from
-#   - destinations  : which clusters + namespaces the tenant may deploy INTO
-#                     (namespaces are prefixed with the tenant name)
+# The tenant-apps ApplicationSet sets `project: <stage>` on every generated
+# Application. Each AppProject below constrains what Applications in that
+# environment may do:
+#
+#   - sourceRepos   : which Git repo(s) may be deployed from
+#   - destinations  : which clusters + namespaces may be deployed INTO
+#                     (namespaces are prefixed with the environment name)
 #   - cluster/namespace resource whitelists : what kinds of objects are allowed
 #
-# This is what turns "many apps on many clusters" into real MULTI-TENANCY:
-# tenant-a can never deploy into tenant-b's namespaces, or from an unapproved
-# repo, even though both are driven by the same generic ApplicationSet.
+# This is what turns "many apps on many clusters" into ENVIRONMENT isolation:
+# a dev Application can never deploy into a prod namespace, or from an
+# unapproved repo, even though every environment is driven by the same generic
+# ApplicationSet.
 #
-# Namespaces follow the convention <tenant>-<app>-<stage>, matching the
+# Namespaces follow the convention <env>-<app>, matching the
 # destination.namespace in appsets/apps.yaml.
 # =============================================================================
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
-  name: tenant-a
+  name: dev
   namespace: argocd
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:
-  description: Tenant A — owns the podinfo app (dev/staging/prod).
+  description: Dev environment — all components (podinfo, frontend, ...).
   sourceRepos:
     - https://github.com/velocityX-br/veloxity-trainings.git
   destinations:
     - server: '*'
-      namespace: 'tenant-a-*'
+      namespace: 'dev-*'
   clusterResourceWhitelist:
     - group: ''
       kind: Namespace
@@ -41,17 +46,38 @@ spec:
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
-  name: tenant-b
+  name: staging
   namespace: argocd
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:
-  description: Tenant B — owns the frontend app (dev/prod only).
+  description: Staging environment — all components (podinfo, frontend, ...).
   sourceRepos:
     - https://github.com/velocityX-br/veloxity-trainings.git
   destinations:
     - server: '*'
-      namespace: 'tenant-b-*'
+      namespace: 'staging-*'
+  clusterResourceWhitelist:
+    - group: ''
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - group: '*'
+      kind: '*'
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: prod
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: Prod environment — all components (podinfo, frontend, ...).
+  sourceRepos:
+    - https://github.com/velocityX-br/veloxity-trainings.git
+  destinations:
+    - server: '*'
+      namespace: 'prod-*'
   clusterResourceWhitelist:
     - group: ''
       kind: Namespace

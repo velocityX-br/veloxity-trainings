@@ -4,11 +4,13 @@
 # ApplicationSet, in either topology. The ApplicationSet manifest is identical
 # for both; only the labels on the cluster Secret(s) differ.
 #
+# The ISOLATION dimension is the ENVIRONMENT (dev / staging / prod). A cluster
+# opts in to the stage(s) it hosts by labelling its Secret stage-<stage>=true.
+#
 #   MODE=local  (default)
-#     Registers the in-cluster destination and labels it with ALL tenants
-#     (tenant-tenant-a, tenant-tenant-b) and ALL stages
+#     Registers the in-cluster destination and labels it with ALL stages
 #     (stage-dev/staging/prod). Every discovered app therefore deploys here,
-#     each into its own <tenant>-<app>-<stage> namespace. Ideal for a laptop.
+#     each into its own <stage>-<app> namespace. Ideal for a laptop.
 #
 #   MODE=prod
 #     Registers three EXTERNAL clusters (contexts in STAGE_CONTEXTS), each with
@@ -42,10 +44,8 @@ metadata:
   labels:
     argocd.argoproj.io/secret-type: cluster
     training: "true"
-    # This single cluster opts in to all tenants AND all stages, so every
-    # discovered app (tenant-a/podinfo, tenant-b/frontend) deploys here.
-    tenant-a: "true"
-    tenant-b: "true"
+    # This single cluster opts in to all stages, so every discovered app
+    # (podinfo, frontend) deploys here, each into its own <stage>-<app> ns.
     stage-dev: "true"
     stage-staging: "true"
     stage-prod: "true"
@@ -60,7 +60,7 @@ stringData:
   config: |
     {"tlsClientConfig":{"insecure":false}}
 EOF
-  echo "Registered in-cluster with all tenants + stage-dev/staging/prod=true"
+  echo "Registered in-cluster with stage-dev/staging/prod=true"
 }
 
 register_one_remote() {
@@ -69,20 +69,6 @@ register_one_remote() {
   local cluster
   cluster="$(kubectl config view -o jsonpath="{.contexts[?(@.name=='${ctx}')].context.cluster}")"
   say "MODE=prod — registering ${ctx} as stage=${stage}"
-
-  # Which tenants this cluster hosts. Default: all tenants. Override per stage
-  # with STAGE_TENANTS, e.g. STAGE_TENANTS="dev=tenant-a,tenant-b prod=tenant-a".
-  local tenants="${TENANTS_DEFAULT:-tenant-a,tenant-b}"
-  for pair in ${STAGE_TENANTS:-}; do
-    [ "${pair%%=*}" = "${stage}" ] && tenants="${pair##*=}"
-  done
-  # Build the <tenant>: "true" label lines (tenant == apps/ dir name, e.g. tenant-a).
-  local tenant_labels=""
-  local IFS=','
-  for t in ${tenants}; do
-    tenant_labels+=$'\n'"    ${t}: \"true\""
-  done
-  unset IFS
 
   kubectl --context "${ctx}" apply -f - >/dev/null <<EOF
 apiVersion: v1
@@ -123,7 +109,7 @@ metadata:
   labels:
     argocd.argoproj.io/secret-type: cluster
     training: "true"
-    stage-${stage}: "true"${tenant_labels}
+    stage-${stage}: "true"
   annotations:
     git_url: "${REPO_URL}"
     revision: "${REVISION}"
@@ -135,7 +121,7 @@ stringData:
   config: |
     { "bearerToken": "${token}", "tlsClientConfig": { "insecure": false, "caData": "${ca}" } }
 EOF
-  echo "  ${stage} -> ${server} (tenants: ${tenants})"
+  echo "  ${stage} -> ${server}"
 }
 
 case "${MODE}" in
@@ -153,4 +139,4 @@ esac
 say "Cluster Secrets in Argo CD"
 kubectl -n "${ARGOCD_NAMESPACE}" get secret \
   -l argocd.argoproj.io/secret-type=cluster \
-  -L training,tenant-a,tenant-b,stage-dev,stage-staging,stage-prod 2>/dev/null || true
+  -L training,stage-dev,stage-staging,stage-prod 2>/dev/null || true

@@ -11,6 +11,6 @@ data:
       <head><title>{{ .Values.ui.message }}</title></head>
       <body>
         <h1>{{ .Values.ui.message }}</h1>
-        <p>tenant-b / frontend / stage {{ .Values.stage }}</p>
+        <p>frontend / stage {{ .Values.stage }}</p>
       </body>
     </html>

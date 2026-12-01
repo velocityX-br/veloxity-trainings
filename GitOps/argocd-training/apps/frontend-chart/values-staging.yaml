@@ -1,0 +1,5 @@
+# staging cluster overrides
+replicaCount: 2
+stage: staging
+ui:
+  message: "frontend (staging)"
