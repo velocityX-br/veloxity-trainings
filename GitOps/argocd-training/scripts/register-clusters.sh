@@ -4,11 +4,13 @@
 # ApplicationSet, in either topology. The ApplicationSet manifest is identical
 # for both; only the labels on the cluster Secret(s) differ.
 #
+# The ISOLATION dimension is the ENVIRONMENT (dev / staging / prod). A cluster
+# opts in to the stage(s) it hosts by labelling its Secret stage-<stage>=true.
+#
 #   MODE=local  (default)
-#     Registers the in-cluster destination (the cluster Argo CD runs on) and
-#     labels it stage-dev / stage-staging / stage-prod = "true". All three
-#     matrices match it, so dev/staging/prod deploy into three namespaces on
-#     this single cluster. Ideal for a laptop.
+#     Registers the in-cluster destination and labels it with ALL stages
+#     (stage-dev/staging/prod). Every discovered app therefore deploys here,
+#     each into its own <stage>-<app> namespace. Ideal for a laptop.
 #
 #   MODE=prod
 #     Registers three EXTERNAL clusters (contexts in STAGE_CONTEXTS), each with
@@ -42,7 +44,8 @@ metadata:
   labels:
     argocd.argoproj.io/secret-type: cluster
     training: "true"
-    # This single cluster opts in to all three stages:
+    # This single cluster opts in to all stages, so every discovered app
+    # (podinfo, frontend) deploys here, each into its own <stage>-<app> ns.
     stage-dev: "true"
     stage-staging: "true"
     stage-prod: "true"

@@ -1,78 +1,107 @@
-# Multi-cluster architecture — Remark / 架构说明
+# Multi-environment / multi-cluster architecture — Remark / 架构说明
 
 ## TL;DR
 
 The training runs on **one** kind cluster, but the manifests are written for the
-**multi-cluster production** case. Switching between the two is a **data**
-change (how clusters are registered and labelled), never a change to the
-ApplicationSet, the Helm chart, or the root app.
+**multi-app, multi-environment, multi-cluster production** case. One generic
+ApplicationSet discovers every app from Git and fans it out, per environment,
+onto the clusters that opted in — selected purely by **labels** on the cluster
+Secret. Switching between laptop and production is a **data** change (how
+clusters are registered and labelled), never a change to the ApplicationSet, the
+Helm charts, the AppProjects, or the root app.
 
-> 本地只用一个 kind 集群；但 ApplicationSet、Helm chart、root app 全部按
-> **生产多集群** 的方式编写。本地 ↔ 生产的差别仅在于**集群如何注册与打标签**
-> （数据层面），清单本身一行都不用改。
+> 本地只用一个 kind 集群；但 ApplicationSet、Helm charts、AppProject、root app
+> 全部按 **生产多应用 / 多环境 / 多集群** 的方式编写。隔离维度是 **环境**
+> （dev / staging / prod），而不是团队。本地 ↔ 生产的差别仅在于 **集群如何注册
+> 与打标签**（数据层面），清单本身一行都不用改。
 
 ---
 
-## The one mechanism: label-driven matrix
+## The dimensions
 
-`argocd-training/appsets/podinfo.yaml` uses a **matrix generator** per stage:
+| Dimension | Carried by | Example |
+|---|---|---|
+| **App (component)** | `apps/<app>-chart` (a Helm chart) | `podinfo`, `frontend` |
+| **Environment (stage)** | `apps/<app>-chart/envs/<stage>.json` + `values-<stage>.yaml` + cluster label `stage-<stage>` + AppProject `<stage>` | `dev`, `staging`, `prod` |
+| **Where it runs** | cluster Secret labels (`stage-<stage>`) | in-cluster / dev / staging / prod clusters |
+
+The **isolation boundary is the environment**, not the owning team. Every
+component (podinfo, frontend, …) deployed into an environment shares that
+environment's AppProject. An app opts in to an environment by shipping an
+`envs/<stage>.json`. Add a chart + an `envs/<stage>.json` and it is deployed
+automatically; **the ApplicationSet never changes.**
+
+---
+
+## The one mechanism: Git-discovery × label-driven matrix
+
+`argocd-training/appsets/apps.yaml` uses a **matrix generator**:
 
 ```
-dev     = list[stage=dev]     × clusters{ training=true, stage-dev=true     }
-staging = list[stage=staging] × clusters{ training=true, stage-staging=true }
-prod    = list[stage=prod]    × clusters{ training=true, stage-prod=true     }
+units   = git files[ apps/*/envs/*.json ]     (one {app,stage} per file)
+targets = clusters{ training=true, stage-<stage>=true }
+result  = units × targets
 ```
 
-Each `clusters` generator selects destination clusters **by label on their Argo
-CD cluster Secret**. The template then:
+The first generator **discovers** every deployable unit from Git. The second
+selects destination clusters **by label on their Argo CD cluster Secret**, and
+the selector is templated from the unit's own `stage`. A cluster only receives a
+unit if it opted in to that stage — that label match is the **placement**
+boundary.
 
-- reads `git_url` / `revision` / `repo_base_path` from the cluster's
+The template then:
+
+- sets `project: <stage>` so the **AppProject** (`appsets/projects.yaml`)
+  enforces the **isolation** boundary (allowed repo, allowed destination
+  namespaces `<stage>-*`), and
+- reads `git_url` / `revision` / `repo_base_path` from the selected cluster's
   **annotations** (data-driven source), and
-- deploys the in-repo Helm chart `apps/podinfo-chart` with
-  `values-<stage>.yaml`, into namespace `podinfo-<stage>`, on that cluster's
-  **own API server** (`{{.server}}`).
-
-Because the destination is the selected cluster's API server, **isolation is
-whatever the cluster topology gives you**.
+- deploys `apps/<app>-chart` with `values-<stage>.yaml`, into namespace
+  `<stage>-<app>`, on that cluster's **own API server** (`{{.server}}`).
 
 ---
 
 ## Local topology (what the scripts run)
 
-One cluster, registered once with **all three** stage labels:
+One cluster, registered once with **all stages**:
 
 ```
 Secret in-cluster
-  labels: training=true, stage-dev=true, stage-staging=true, stage-prod=true
+  labels: training=true,
+          stage-dev=true, stage-staging=true, stage-prod=true
   server: https://kubernetes.default.svc
 ```
 
-All three matrices match this single cluster, so you get three Applications on
-one cluster, isolated by namespace (`podinfo-dev`, `podinfo-staging`,
-`podinfo-prod`). This is `scripts/register-clusters.sh` with `MODE=local`
-(the default, run automatically by `install.sh`).
+Every discovered unit matches this single cluster, so you get one Application
+per unit on one cluster, isolated by namespace. This is
+`scripts/register-clusters.sh` with `MODE=local` (the default, run automatically
+by `install.sh`).
 
 ```
-                 ┌───────────────────────────────┐
-   Argo CD  ───▶ │  single kind cluster          │
-   (matrix)      │  ns podinfo-dev     (1 replica)│
-                 │  ns podinfo-staging (2 replicas)│
-                 │  ns podinfo-prod    (3 replicas)│
-                 └───────────────────────────────┘
+                 ┌──────────────────────────────────────────┐
+   Argo CD  ───▶ │  single kind cluster                     │
+   (matrix)      │  ns dev-podinfo       (1 replica)         │
+                 │  ns dev-frontend      (1 replica)         │
+                 │  ns staging-podinfo   (2 replicas)        │
+                 │  ns staging-frontend  (2 replicas)        │
+                 │  ns prod-podinfo      (3 replicas)        │
+                 │  ns prod-frontend     (3 replicas)        │
+                 └──────────────────────────────────────────┘
 ```
 
 ## Production topology (same manifests)
 
-Three separate clusters, each registered with **exactly one** stage label:
+Separate clusters, each registered with only the stage it hosts:
 
 ```
-Secret cluster-dev      labels: training=true, stage-dev=true      server: https://dev-api...
-Secret cluster-staging  labels: training=true, stage-staging=true  server: https://staging-api...
-Secret cluster-prod     labels: training=true, stage-prod=true     server: https://prod-api...
+Secret cluster-dev      labels: training=true, stage-dev=true
+Secret cluster-staging  labels: training=true, stage-staging=true
+Secret cluster-prod     labels: training=true, stage-prod=true
 ```
 
-Each matrix now matches exactly one cluster, so every stage lands on its **own
-isolated cluster**. This is `register-clusters.sh` with `MODE=prod`:
+Each unit now matches only the cluster whose stage label it needs, so every
+environment lands on its **own isolated cluster**. This is
+`register-clusters.sh` with `MODE=prod`:
 
 ```bash
 MGMT_CONTEXT=<argocd-cluster-context> \
@@ -80,10 +109,17 @@ STAGE_CONTEXTS="dev=<ctx-dev> staging=<ctx-staging> prod=<ctx-prod>" \
 MODE=prod ./scripts/register-clusters.sh
 ```
 
+Every component that ships an `envs/<stage>.json` lands on the matching stage
+cluster. To keep a component out of an environment, simply don't ship that
+environment's `envs/<stage>.json`.
+
 ```
                  ┌──────────────┐   ┌──────────────┐   ┌──────────────┐
    Argo CD  ───▶ │ dev cluster  │   │ staging clstr│   │ prod cluster │
-   (matrix)      │ podinfo-dev  │   │ podinfo-stg  │   │ podinfo-prod │
+   (matrix)      │ dev-podinfo  │   │ staging-     │   │ prod-podinfo │
+                 │ dev-frontend │   │   podinfo    │   │ prod-frontend│
+                 │              │   │ staging-     │   │              │
+                 │              │   │   frontend   │   │              │
                  └──────────────┘   └──────────────┘   └──────────────┘
 ```
 
@@ -95,7 +131,7 @@ below for exactly what to configure (including Gardener shoots).
 
 ## Connecting production clusters
 
-In production the three "clusters" are real Kubernetes clusters — e.g. Gardener
+In production the environments are real Kubernetes clusters — e.g. Gardener
 **shoot** clusters, EKS/GKE/AKS, or any cluster with a reachable API server.
 Nothing in the ApplicationSet, the Helm chart, or the root app changes. You only
 create one Argo CD **cluster Secret** per environment. Each Secret needs five
@@ -106,7 +142,7 @@ pieces of information:
 | **API server URL** | `stringData.server` | The cluster's API endpoint, reachable from the Argo CD pods, e.g. `https://api.<shoot>.<project>.shoot.<region>.<domain>` |
 | **CA bundle** | `config.tlsClientConfig.caData` (base64) | The cluster API server's CA, so Argo CD can verify TLS. Use `tlsClientConfig.insecure: true` only for throwaway labs. |
 | **Credential** | `config.bearerToken` (or `execProviderConfig`) | How Argo CD authenticates — a ServiceAccount token, or a short-lived token from an exec credential plugin. |
-| **Stage label** | `metadata.labels.stage-<env>: "true"` plus `training: "true"` | Selects which matrix(es) target this cluster. One label per cluster = isolation. |
+| **Stage label** | `metadata.labels` `stage-<env>: "true"`, plus `training: "true"` | Selects which unit(s) target this cluster. The stage label = placement + isolation. |
 | **Source data** | `metadata.annotations` `git_url` / `revision` / `repo_base_path` | Data-driven source coordinates the template reads. |
 
 Minimal shape of a production cluster Secret:
@@ -120,7 +156,7 @@ metadata:
   labels:
     argocd.argoproj.io/secret-type: cluster   # required: marks this as a cluster
     training: "true"
-    stage-prod: "true"                         # one stage label -> isolation
+    stage-prod: "true"                         # which stage this cluster hosts
   annotations:
     git_url: "https://github.com/<you>/veloxity-trainings.git"
     revision: "main"
@@ -153,7 +189,7 @@ kubeconfig context). Equivalent manual / CLI paths:
   ```
 - **Credential** — prefer a dedicated ServiceAccount token over a human
   kubeconfig. Grant least privilege where possible (Argo CD needs to manage the
-  `podinfo-<stage>` namespace and its resources, not necessarily `cluster-admin`).
+  `<stage>-<app>` namespace and its resources, not necessarily `cluster-admin`).
 - **CA + server** — copy from the target cluster's kubeconfig
   (`.clusters[].cluster.certificate-authority-data` and `.server`).
 
@@ -188,18 +224,21 @@ kubeconfig context). Equivalent manual / CLI paths:
 ## Why this mirrors the source GitOps repo
 
 In the source repo (`sidevops-live-sni-gitops/argocd/appsets/*.yaml`) every
-ApplicationSet uses the same **matrix = list × clusters** pattern, selects
+ApplicationSet uses the same **matrix = (generator) × clusters** pattern, selects
 clusters by labels like `usecase` / `istio-ready`, and reads per-cluster data
 from `{{metadata.annotations.git_url}}` / `{{metadata.labels.revision}}`. One
-generic ApplicationSet fans a service out across many Gardener shoots. This
-training reproduces exactly that mechanism at laptop scale, and the production
-mode is the real thing with isolated clusters.
+generic ApplicationSet fans services out across many Gardener shoots, with
+`AppProject`s enforcing isolation. This training reproduces exactly that
+mechanism at laptop scale: Git-discovered apps, per-environment projects, and a
+production mode with isolated clusters.
 
 | Concept | Source repo | This training |
 |---|---|---|
-| Fan-out | matrix (list × clusters) | matrix (list × clusters) |
+| Fan-out | matrix (list × clusters) | matrix (**git files** × clusters) |
+| App discovery | charts under `helm_charts/` | `git files` over `apps/*/envs/*.json` (zero-touch) |
 | Where to deploy | cluster label selector (`usecase`, `istio-ready`) | cluster label selector (`stage-*`) |
+| Isolation | per-concern `AppProject` | per-environment `AppProject` (`dev` / `staging` / `prod`) |
 | Source coordinates | cluster annotations/labels | cluster annotations (`git_url`, `revision`, `repo_base_path`) |
-| Workload format | Helm charts under `helm_charts/` | Helm chart `apps/podinfo-chart` |
-| Bootstrap | `000-root-app` → `appsets/` | `000-root-app` → `appsets/` |
+| Workload format | Helm charts under `helm_charts/` | Helm charts `apps/<app>-chart` |
+| Bootstrap | `000-root-app` → `appsets/` | `000-root-app` → `appsets/` (projects + ApplicationSet) |
 | Sync policy | prune + selfHeal, SSA, retry/backoff | prune + selfHeal, SSA, retry/backoff |

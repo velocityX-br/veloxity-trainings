@@ -1,0 +1,29 @@
+# Default values for the frontend training chart.
+# Per-stage overrides live in values-dev.yaml / values-prod.yaml and are
+# selected by the ApplicationSet based on the target cluster's stage.
+
+replicaCount: 1
+
+# Stage identity (also used as a Kubernetes label — keep it label-safe).
+stage: base
+
+image:
+  repository: ghcr.io/nginxinc/nginx-unprivileged
+  tag: "1.27-alpine"
+  pullPolicy: IfNotPresent
+
+# Rendered into the nginx index page so you can tell stages apart at a glance.
+ui:
+  message: "frontend (base)"
+
+service:
+  type: ClusterIP
+  port: 8080
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 32Mi
+  limits:
+    cpu: 100m
+    memory: 64Mi

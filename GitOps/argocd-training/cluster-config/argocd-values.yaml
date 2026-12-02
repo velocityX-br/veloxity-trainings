@@ -21,6 +21,11 @@ configs:
     application.resourceTrackingMethod: annotation
     # Allow the sample app's Helm/Kustomize sources without extra RBAC.
     timeout.reconciliation: 60s
+    # Let the local `admin` account mint API tokens (apiKey) in addition to UI
+    # login. Needed so read-only tooling — e.g. the argoproj-labs ArgoCD MCP
+    # server (see docs/argocd-mcp.md) — can authenticate with a bearer token.
+    # In the real cluster, access goes through Dex/OAuth instead.
+    accounts.admin: apiKey, login
 
 server:
   # Exposed via `kubectl port-forward` in training (scripts/port-forward.sh).

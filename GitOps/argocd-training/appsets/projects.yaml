@@ -1,0 +1,86 @@
+# =============================================================================
+# AppProjects — the ENVIRONMENT isolation boundary.
+#
+# In this layout the isolation dimension is the ENVIRONMENT (dev / staging /
+# prod), NOT the owning team. Every component (podinfo, frontend, ...) deployed
+# into a given environment shares that environment's AppProject.
+#
+# The tenant-apps ApplicationSet sets `project: <stage>` on every generated
+# Application. Each AppProject below constrains what Applications in that
+# environment may do:
+#
+#   - sourceRepos   : which Git repo(s) may be deployed from
+#   - destinations  : which clusters + namespaces may be deployed INTO
+#                     (namespaces are prefixed with the environment name)
+#   - cluster/namespace resource whitelists : what kinds of objects are allowed
+#
+# This is what turns "many apps on many clusters" into ENVIRONMENT isolation:
+# a dev Application can never deploy into a prod namespace, or from an
+# unapproved repo, even though every environment is driven by the same generic
+# ApplicationSet.
+#
+# Namespaces follow the convention <env>-<app>, matching the
+# destination.namespace in appsets/apps.yaml.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: dev
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: Dev environment — all components (podinfo, frontend, ...).
+  sourceRepos:
+    - https://github.com/velocityX-br/veloxity-trainings.git
+  destinations:
+    - server: '*'
+      namespace: 'dev-*'
+  clusterResourceWhitelist:
+    - group: ''
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - group: '*'
+      kind: '*'
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: staging
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: Staging environment — all components (podinfo, frontend, ...).
+  sourceRepos:
+    - https://github.com/velocityX-br/veloxity-trainings.git
+  destinations:
+    - server: '*'
+      namespace: 'staging-*'
+  clusterResourceWhitelist:
+    - group: ''
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - group: '*'
+      kind: '*'
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: prod
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: Prod environment — all components (podinfo, frontend, ...).
+  sourceRepos:
+    - https://github.com/velocityX-br/veloxity-trainings.git
+  destinations:
+    - server: '*'
+      namespace: 'prod-*'
+  clusterResourceWhitelist:
+    - group: ''
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - group: '*'
+      kind: '*'
