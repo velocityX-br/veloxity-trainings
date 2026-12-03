@@ -2,9 +2,18 @@
 # Root "app-of-apps" for the oauth2-proxy training module.
 #
 # Mirrors the pattern in argocd-training/bootstrap/000-root-app.yaml: one
-# Application you apply by hand, pointing ArgoCD at this module's bootstrap/
-# directory. Everything else — the Keycloak, oauth2-proxy, and realm/secret
-# Applications in apps.yaml — flows from here, Git-managed.
+# Application you apply by hand, pointing ArgoCD at this module's
+# bootstrap/applications/ directory. Everything else — the Keycloak,
+# oauth2-proxy, and CoreDNS Applications in applications/apps.yaml — flows from
+# here, Git-managed.
+#
+# IMPORTANT: the root app's source path is bootstrap/applications (NOT
+# bootstrap), so it does NOT sync THIS file (000-root-app.yaml). If the root app
+# pointed at bootstrap/, it would treat its own definition as a managed resource
+# and overwrite its live spec with the unsubstituted REPO_URL/REVISION
+# placeholders — a self-clobbering loop. Keeping 000-root-app.yaml out of the
+# synced directory avoids that (same split as argocd-training: root-app in
+# bootstrap/, children under appsets/).
 #
 # scripts/install.sh substitutes REPO_URL / REVISION / REPO_BASE_PATH before
 # applying (same convention as the argocd-training module).
@@ -19,7 +28,7 @@ spec:
   source:
     repoURL: REPO_URL
     targetRevision: REVISION
-    path: REPO_BASE_PATHoauth2-proxy-training/bootstrap
+    path: REPO_BASE_PATHoauth2-proxy-training/bootstrap/applications
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd
