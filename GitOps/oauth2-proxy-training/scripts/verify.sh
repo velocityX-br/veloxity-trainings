@@ -51,11 +51,23 @@ if kubectl -n keycloak run kc-check --rm -i --restart=Never --image=curlimages/c
 else
   echo "  (curl image unavailable offline — skipping direct fetch)"
   echo "  In-cluster resolution is instead confirmed by argocd-server:"
-  if kubectl -n "${ARGOCD_NAMESPACE}" logs -l app.kubernetes.io/name=argocd-server --tail=80 2>/dev/null \
-       | grep -qE 'sso: true'; then
-    echo "    sso: true (argocd-server reached the issuer through the rewrite)"
+  # argocd-server logs 'sso: true' + "Creating client app" once at startup when
+  # it reaches the issuer through the rewrite; that line can rotate out of a
+  # short tail. So we scan a larger window and also accept any later SSO
+  # activity (a successful SSO login, or gRPC calls carrying iss: "sso"), which
+  # equally proves the issuer was resolved in-cluster.
+  #
+  # Capture the logs first, then grep: under `set -o pipefail`, piping straight
+  # into `grep -q` makes grep close the pipe on its first match, `kubectl logs`
+  # then dies on SIGPIPE, and the pipeline reports failure despite a match.
+  server_logs="$(kubectl -n "${ARGOCD_NAMESPACE}" logs -l app.kubernetes.io/name=argocd-server --tail=5000 2>/dev/null || true)"
+  # Match with a here-string, not a pipe: under `set -o pipefail`, piping into
+  # `grep -q` lets grep close the pipe on its first hit, the writer dies on
+  # SIGPIPE, and the pipeline reports failure despite a genuine match.
+  if grep -qE 'sso: true|Creating client app|login\.type=sso|"iss":"sso"' <<<"${server_logs}"; then
+    echo "    sso confirmed (argocd-server reached the issuer through the rewrite)"
   else
-    echo "    (argocd-server not reporting sso: true — check its logs)"
+    echo "    (argocd-server not reporting SSO activity — check its logs)"
   fi
 fi
 
