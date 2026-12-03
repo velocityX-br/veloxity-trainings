@@ -15,7 +15,8 @@
 # upstream apps (ArgoCD today, Grafana/Prometheus tomorrow) without those apps
 # implementing OIDC themselves.
 #
-# ArgoCD itself is configured for anonymous + RBAC (apps/argocd-config): it
+# ArgoCD itself is configured for anonymous + RBAC by `install.sh --edge` (an
+# imperative, non-persisted override): it
 # trusts that anything reaching it already passed the proxy. See docs/README.
 # =============================================================================
 

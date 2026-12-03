@@ -47,11 +47,14 @@ Applications). Nothing is installed by hand except the one root app-of-apps.
 | --- | --- | --- |
 | **Keycloak** | `codecentric/keycloakx` `7.4.0` (Keycloak 26.x, upstream image) | `apps/keycloak/values.yaml` + realm import `apps/keycloak/manifests/realm-configmap.yaml` |
 | **oauth2-proxy** | `oauth2-proxy/oauth2-proxy` `10.7.4` (app v7.15.x) | `apps/oauth2-proxy/values.yaml` + demo secret `apps/oauth2-proxy/manifests/secret.yaml` |
-| **Argo CD config** | — (patches the Helm-owned ConfigMaps) | `apps/argocd-config/*.yaml` (applied by `install.sh`) |
+| **CoreDNS rewrite** | — (an idempotent `Sync`-hook Job) | `apps/coredns/coredns-rewrite.yaml` |
+| **Argo CD native-OIDC config** | folded into the base `argo/argo-cd` chart values | base `argocd-training/cluster-config/argocd-values.yaml` (`configs.cm` / `configs.rbac` / `configs.secret`) |
 
 > 所有组件都用**官方 Helm chart** 以 **GitOps** 方式部署：Argo CD Application 拉取
 > 上游 chart，并叠加本仓库里的 values（multi-source Application）。只有一个 root
-> app 需要手动 apply。
+> app 需要手动 apply。Argo CD 自己的原生 OIDC 配置不是一个独立的 chart —— 它是
+> base Argo CD release 的 values 的一部分（声明式，开机自愈），而不是对
+> `argocd-cm` 打补丁。
 
 ### Identity as code（身份即代码）
 
@@ -72,36 +75,108 @@ or Terraform and federates with corporate LDAP/AD; the *shape* is identical.
 
 ---
 
+## 🟢 开箱即用（本地 kind 集群）/ Works out of the box on a local kind cluster
+
+This module is designed to come up **fully functional on a laptop kind cluster
+with no external accounts, no SaaS, and no internet-only dependencies** — power
+the machine on, run one command, and the whole auth stack reconciles itself.
+Here is *why* it "just works":
+
+1. **One command, everything else is GitOps.** The only manual step is applying
+   the root app-of-apps (`./scripts/install.sh`). From there Argo CD pulls the
+   upstream charts and this repo's values and brings up Keycloak, oauth2-proxy
+   and the CoreDNS rewrite on its own. `syncPolicy.automated` + `selfHeal` means
+   it **re-reconciles after every reboot** — no re-install, no `helm install`.
+
+2. **Self-hosted identity — no external IdP.** Keycloak runs *inside* the
+   cluster as the OIDC provider, so there is **no Google/GitHub/Auth0 account,
+   no API key, and no outbound login dependency**. It even works **offline**.
+
+3. **Identity is seeded automatically.** The realm, the `argocd` client, the
+   `groups` mapper, and the demo users (`alice`, `bob`) are **imported on
+   startup** from a ConfigMap — so the very first login already works, with no
+   console clicking.
+
+4. **The issuer hostname resolves on both sides, out of the box.** The one hard
+   part of local OIDC — making the token `issuer` resolvable from *both* the
+   browser and in-cluster Pods — is solved declaratively: a single
+   `/etc/hosts` line for the browser, and an Argo CD-managed **CoreDNS rewrite**
+   (`keycloak.training.local` → the Keycloak Service) for in-cluster clients.
+   The rewrite is reapplied automatically by an idempotent Argo CD `Sync`-hook
+   Job, so it survives CoreDNS restarts and machine reboots.
+
+5. **No Ingress / LoadBalancer / TLS to set up.** Access is via plain
+   `kubectl port-forward` (`./scripts/port-forward.sh`). Nothing depends on a
+   cloud load balancer, a cert-manager issuer, or a public DNS name.
+
+6. **Pinned chart versions + committed demo secrets = reproducible.** Every
+   chart version is pinned (`keycloakx 7.4.0`, `oauth2-proxy 10.7.4`) and every
+   secret is a committed throwaway demo value, so a fresh clone brings up the
+   *exact same* working stack every time.
+
+> 本模块按"**笔记本上的 kind 集群即可开箱即用**"设计：无需任何外部账号 / SaaS / 仅
+> 在线依赖。开机后跑一条命令，整套认证栈自动对账拉起。原因：① 只有一条手动命令
+> （apply root app），其余全走 GitOps 且自愈、重启自恢复；② 身份提供方 Keycloak
+> 自托管在集群内，**无需 Google/GitHub/Auth0**，可离线；③ realm / client / 用户在
+> 启动时自动导入，首次登录即可用；④ issuer 主机名两边都能解析（浏览器一行
+> `/etc/hosts` + Argo CD 托管的 CoreDNS rewrite，幂等 Job 重启自愈）；⑤ 全程用
+> `port-forward`，不依赖 Ingress / LB / TLS；⑥ chart 版本全部钉死、demo secret 已
+> 提交，**可重复**——clone 下来每次都是同一套能跑的栈。
+
+### Fresh-machine checklist（全新机器上从零到登录）
+
+```text
+power on ─▶ kind cluster + Argo CD come back (base module)
+         ─▶ Argo CD auto-syncs: keycloak, oauth2-proxy, coredns-rewrite
+         ─▶ realm + users imported, CoreDNS rewrite reapplied by the hook Job
+         ─▶ ./scripts/port-forward.sh   (opens :8081 and :8180)
+         ─▶ open http://localhost:8081  ▶  "LOG IN VIA KEYCLOAK"  ▶  alice / bob
+```
+
+Only two things are **ever** done by hand, and both are one-liners you run once:
+`sudo` the `/etc/hosts` entry, and `./scripts/port-forward.sh` to expose the
+ports to your browser. Everything else is reconciled by Argo CD.
+
+---
+
 ## 快速开始 / Quick start
 
 **Prerequisite:** the `argocd-training/` module is already installed (it provides
 the kind cluster + Argo CD this module reuses).
 
-This module supports **two login patterns**; pick one (or try both in turn):
+This module supports **two login patterns**. **Native OIDC is the default** — just
+run `./scripts/install.sh`. Edge auth is an optional imperative override
+(`--edge`) for comparison; re-run `./scripts/install.sh` to return to native.
 
 ```bash
-# 0) if you haven't yet, install the base module:
+# 0) if you haven't yet, install the base module (kind cluster + Argo CD):
 cd ../argocd-training && ./scripts/install.sh && cd -
 
 # 0b) ONE-TIME: let your browser resolve the Keycloak issuer hostname
 echo '127.0.0.1 keycloak.training.local' | sudo tee -a /etc/hosts
 
-# ============ Pattern A — EDGE AUTH (oauth2-proxy in front) ============
-./scripts/install.sh                 # deploy Keycloak + oauth2-proxy, patch Argo CD
-./scripts/port-forward.sh            # proxy :4180, Keycloak :8180
-open http://localhost:4180           # -> redirected to Keycloak login
-#    log in as  alice / password  (admins)  or  bob / password  (developers)
-
-# ============ Pattern B — NATIVE OIDC ("LOG IN VIA KEYCLOAK") ============
-./scripts/install.sh --native        # point Argo CD's own oidc.config at Keycloak
-./scripts/port-forward.sh --native   # argocd-server :8081, Keycloak :8180
+# ============ DEFAULT — NATIVE OIDC ("LOG IN VIA KEYCLOAK") ============
+./scripts/install.sh                 # GitOps bootstrap (app-of-apps)
+./scripts/port-forward.sh            # argocd-server :8081, Keycloak :8180
 open http://localhost:8081           # Argo CD's own login page
 #    click "LOG IN VIA KEYCLOAK" -> Keycloak
 #    alice -> role:admin   |   bob -> role:readonly
 
-# verify end to end (either pattern)
+# ============ OPTIONAL — EDGE AUTH (oauth2-proxy in front) ============
+./scripts/install.sh --edge          # imperative, NON-persisted flip to edge
+./scripts/port-forward.sh --edge     # oauth2-proxy :4180, Keycloak :8180
+open http://localhost:4180           # -> redirected to Keycloak login
+#    log in as  alice / password  (admins)  or  bob / password  (developers)
+#    (run ./scripts/install.sh again to return to native OIDC)
+
+# verify end to end (defaults to native; use --edge for the edge pattern)
 ./scripts/verify.sh
 ```
+
+> ⚠️ Open Argo CD at **`http://localhost:8081`** — use `localhost`, **not**
+> `127.0.0.1`. Argo CD treats them as different origins and rejects the login
+> with *"Invalid redirect URL"* if the origin doesn't match its configured
+> `url`.
 
 Remove just this layer (keeps the base cluster): `./scripts/teardown.sh`.
 
@@ -184,7 +259,8 @@ match`"* — solved here once, for both patterns.
    `allowed_groups` to just `["argocd-admins"]`, commit, let Argo CD sync, and
    confirm `bob` is now rejected while `alice` still gets in. (For native mode,
    the equivalent is dropping the `argocd-developers` line from `policy.csv` in
-   `apps/argocd-config/native-oidc/argocd-rbac-cm-patch.yaml`.)
+   the base `argocd-training/cluster-config/argocd-values.yaml` under
+   `configs.rbac`, then re-syncing the base Argo CD release.)
 3. **Protect a second app.** Add `podinfo` as another `upstreams` entry (with
    path routing) and watch the same proxy gate both apps.
 

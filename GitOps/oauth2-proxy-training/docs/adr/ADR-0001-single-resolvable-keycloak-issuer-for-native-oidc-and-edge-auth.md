@@ -94,11 +94,14 @@ Chosen option: **single resolvable hostname `keycloak.training.local:8180`**.
   `login_url`/`redeem_url`/`jwks_url` workaround and uses plain OIDC discovery.
 * A confidential `argocd` client is added to the realm **without** a PKCE
   requirement, with redirect URIs under `http://localhost:8081`.
-* Native-OIDC Argo CD config lives in a separate directory
-  (`apps/argocd-config/native-oidc/`) so the two patterns are selectable and not
-  mixed. `install.sh --native` applies `oidc.config` + group→role RBAC
-  (`g, argocd-admins, role:admin`, `g, argocd-developers, role:readonly`) and the
-  client secret; the default install applies the edge-auth config.
+* Native-OIDC Argo CD config (`oidc.config` + group→role RBAC
+  `g, argocd-admins, role:admin`, `g, argocd-developers, role:readonly` + the
+  client secret) is **folded into the base Argo CD Helm values**
+  (`argocd-training/cluster-config/argocd-values.yaml`: `configs.cm` /
+  `configs.rbac` / `configs.secret`), so it is declarative and restored on boot
+  by the Argo CD release itself. Native OIDC is the **default**; `install.sh
+  --edge` is an imperative, non-persisted override that flips Argo CD to the
+  oauth2-proxy edge pattern for comparison.
 
 ### Consequences
 
