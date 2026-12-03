@@ -85,7 +85,13 @@ spec:
       restartPolicy: Never
       containers:
         - name: patch
-          image: bitnami/kubectl:1.31
+          # bitnami/kubectl mirrored in the SAP internal Harbor registry
+          # (sfcaf). It ships bash, kubectl, awk and grep, and the kind nodes can
+          # pull it without extra credentials (it is already cached on them).
+          # This replaces the original docker.io/bitnami/kubectl image, which
+          # became unpullable from here (Docker Hub returning EOF / rate limits).
+          image: sfcaf.int.repositories.cloud.sap/harbor/library/bitnami/kubectl:1.19.7
+          imagePullPolicy: IfNotPresent
           command:
             - /bin/bash
             - -c
@@ -103,7 +109,7 @@ spec:
 
               # Insert the rule right after the opening ".:53 {" line, then write
               # the whole Corefile back via `kubectl create ... --dry-run | apply`
-              # so we don't need a JSON encoder (no python in this image).
+              # so we don't need a JSON encoder (busybox image, no python).
               NEW="$(printf '%s\n' "$CF" | awk -v rule="    $RULE" '
                 { print }
                 $0 ~ /^\.:53 \{/ && !done { print rule; done=1 }
