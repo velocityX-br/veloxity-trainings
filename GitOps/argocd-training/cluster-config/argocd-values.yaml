@@ -27,6 +27,45 @@ configs:
     # In the real cluster, access goes through Dex/OAuth instead.
     accounts.admin: apiKey, login
 
+    # --- Native OIDC login via self-hosted Keycloak (oauth2-proxy-training) ----
+    # Declarative so the "LOG IN VIA KEYCLOAK" button survives cluster
+    # restarts: these keys are part of the Argo CD Helm release itself, so when
+    # the release reconciles on boot they are reapplied — no scripts/install.sh
+    # kubectl-patch needed. The matching Keycloak + realm are deployed by the
+    # oauth2-proxy-training module.
+    #
+    # Argo CD's externally-reachable URL — the UI reached via
+    # `kubectl port-forward svc/argocd-server 8081:80`. Must match the `argocd`
+    # client redirectUris in the realm import.
+    url: http://localhost:8081
+    # Argo CD's own OIDC client, pointed at the Keycloak realm. The issuer host
+    # resolves identically for the browser (/etc/hosts) and in-cluster (CoreDNS
+    # rewrite -> Keycloak Service :8180); see the oauth2-proxy-training module.
+    oidc.config: |
+      name: Keycloak
+      issuer: http://keycloak.training.local:8180/realms/argocd
+      clientID: argocd
+      clientSecret: $oidc.keycloak.clientSecret
+      requestedScopes: ["openid", "profile", "email", "groups"]
+      requestedIDTokenClaims:
+        groups:
+          essential: true
+  rbac:
+    # Map Keycloak groups to Argo CD roles. No implicit access — you must be in a
+    # mapped group. The local `admin` account still works as break-glass.
+    policy.default: ""
+    scopes: "[groups]"
+    policy.csv: |
+      g, argocd-admins, role:admin
+      g, argocd-developers, role:readonly
+  secret:
+    # The `argocd` client secret referenced by oidc.config as
+    # `$oidc.keycloak.clientSecret`. THROWAWAY demo value — must equal the
+    # `argocd` client secret in the realm import. In production this comes from
+    # Vault / External Secrets and is never committed.
+    extra:
+      oidc.keycloak.clientSecret: argocd-training-secret
+
 server:
   # Exposed via `kubectl port-forward` in training (scripts/port-forward.sh).
   # Keeps the setup portable — no NodePort/host-port juggling required.

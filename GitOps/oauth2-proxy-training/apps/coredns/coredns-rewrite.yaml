@@ -1,0 +1,119 @@
+# =============================================================================
+# CoreDNS rewrite for the issuer host — declarative, Argo CD-managed.
+#
+# Native OIDC (and edge auth) need in-cluster clients (argocd-server /
+# oauth2-proxy) to resolve the token issuer host `keycloak.training.local` to
+# the Keycloak Service. kind's CoreDNS mounts only the single `coredns`
+# ConfigMap's Corefile (no import dir) and is owned by kubeadm, so we cannot lay
+# down a separate drop-in. Instead a small, IDEMPOTENT Job injects one
+# `rewrite` rule into the Corefile and restarts CoreDNS.
+#
+# Why a rewrite (not a hosts entry with a ClusterIP): the rule maps the issuer
+# host to the Keycloak Service FQDN, which CoreDNS then resolves via normal
+# Service DNS. It survives Service re-creation / ClusterIP changes — no IP is
+# ever written down.
+#
+# Why a Job under GitOps (not scripts/install.sh): Argo CD reconciles this on
+# every boot / self-heal, so the rule is reapplied automatically after a
+# machine restart with no manual step. The Job is idempotent — it only patches
+# if the rule is missing.
+# =============================================================================
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: coredns-rewrite-patcher
+  namespace: kube-system
+  labels:
+    training: oauth2-proxy
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: coredns-rewrite-patcher
+  namespace: kube-system
+  labels:
+    training: oauth2-proxy
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["coredns"]
+    verbs: ["get", "update", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["coredns"]
+    verbs: ["get", "patch"]
+  # 'patch' on deployments/restart is expressed as a patch to the Deployment;
+  # the rollout-restart annotation is a metadata patch, covered above.
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: coredns-rewrite-patcher
+  namespace: kube-system
+  labels:
+    training: oauth2-proxy
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: coredns-rewrite-patcher
+subjects:
+  - kind: ServiceAccount
+    name: coredns-rewrite-patcher
+    namespace: kube-system
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: coredns-rewrite-issuer
+  namespace: kube-system
+  labels:
+    training: oauth2-proxy
+  annotations:
+    # Re-run on every sync so a reverted Corefile (e.g. after a kubeadm-driven
+    # reset) is healed. Hook-delete keeps the namespace tidy between runs.
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 120
+  template:
+    metadata:
+      labels:
+        training: oauth2-proxy
+    spec:
+      serviceAccountName: coredns-rewrite-patcher
+      restartPolicy: Never
+      containers:
+        - name: patch
+          image: bitnami/kubectl:1.31
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -euo pipefail
+              HOST="keycloak.training.local"
+              TARGET="keycloak-keycloakx-http.keycloak.svc.cluster.local"
+              RULE="rewrite name ${HOST} ${TARGET}"
+
+              CF="$(kubectl -n kube-system get cm coredns -o jsonpath='{.data.Corefile}')"
+              if printf '%s' "$CF" | grep -qF "$RULE"; then
+                echo "rewrite rule already present — nothing to do."
+                exit 0
+              fi
+
+              # Insert the rule right after the opening ".:53 {" line, then write
+              # the whole Corefile back via `kubectl create ... --dry-run | apply`
+              # so we don't need a JSON encoder (no python in this image).
+              NEW="$(printf '%s\n' "$CF" | awk -v rule="    $RULE" '
+                { print }
+                $0 ~ /^\.:53 \{/ && !done { print rule; done=1 }
+              ')"
+
+              kubectl -n kube-system create configmap coredns \
+                --from-literal=Corefile="$NEW" \
+                --dry-run=client -o yaml \
+                | kubectl -n kube-system patch cm coredns --type merge --patch-file /dev/stdin
+
+              echo "rewrite rule injected; restarting CoreDNS."
+              kubectl -n kube-system rollout restart deploy/coredns
+              kubectl -n kube-system rollout status deploy/coredns --timeout=120s

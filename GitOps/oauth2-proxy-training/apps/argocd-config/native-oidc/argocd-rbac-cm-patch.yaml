@@ -1,0 +1,34 @@
+# =============================================================================
+# ArgoCD RBAC for the NATIVE OIDC pattern — map Keycloak groups to Argo roles.
+#
+# With native OIDC, Argo CD sees the REAL authenticated user and their `groups`
+# claim. So RBAC can be per-group, exactly as in production:
+#
+#   - members of Keycloak group `argocd-admins`     -> role:admin   (full access)
+#   - members of Keycloak group `argocd-developers` -> role:readonly
+#   - everyone else (no matching group)             -> no access
+#
+# Contrast with edge auth, where Argo CD saw everyone as anonymous and the
+# default role was the effective role for all. Here identity is real, so the
+# default is DENY and access is granted only by explicit group mapping.
+#
+# `scopes: [groups]` tells Argo CD which token claim carries the group names
+# used on the left-hand side of the `g, <group>, <role>` lines below.
+# =============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-rbac-cm
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd-rbac-cm
+    app.kubernetes.io/part-of: argocd
+data:
+  # No implicit access — you must be in a mapped group to do anything.
+  policy.default: ""
+  # Read group membership from the OIDC `groups` claim.
+  scopes: "[groups]"
+  # Keycloak group  ->  Argo CD role.
+  policy.csv: |
+    g, argocd-admins, role:admin
+    g, argocd-developers, role:readonly

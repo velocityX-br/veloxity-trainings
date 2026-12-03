@@ -1,0 +1,31 @@
+# =============================================================================
+# Root "app-of-apps" for the oauth2-proxy training module.
+#
+# Mirrors the pattern in argocd-training/bootstrap/000-root-app.yaml: one
+# Application you apply by hand, pointing ArgoCD at this module's bootstrap/
+# directory. Everything else — the Keycloak, oauth2-proxy, and realm/secret
+# Applications in apps.yaml — flows from here, Git-managed.
+#
+# scripts/install.sh substitutes REPO_URL / REVISION / REPO_BASE_PATH before
+# applying (same convention as the argocd-training module).
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: oauth2-proxy-root-app
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: REPO_URL
+    targetRevision: REVISION
+    path: REPO_BASE_PATHoauth2-proxy-training/bootstrap
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

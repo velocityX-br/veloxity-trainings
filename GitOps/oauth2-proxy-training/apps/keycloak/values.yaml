@@ -1,0 +1,111 @@
+# =============================================================================
+# Helm values for Keycloak — our self-hosted, production-grade OIDC provider.
+#
+# Chart : codecentric/keycloakx 7.4.0  (Keycloak 26.x, upstream quay.io image)
+# Why this chart: it runs the official `quay.io/keycloak/keycloak` image (no
+# vendor-specific repackaging or image paywall), supports realm import, and
+# exposes the knobs we need for a laptop-sized but production-shaped setup.
+#
+# This values file is the ONLY Keycloak config in Git. ArgoCD renders the chart
+# with these values (see bootstrap/apps.yaml, a multi-source Application whose
+# other source is the upstream chart). That is real GitOps: upstream chart +
+# our values, both pinned, both declarative.
+#
+# TRAINING vs PRODUCTION:
+#   - We run `start-dev` with the in-memory/file `dev-file` database so the IdP
+#     is a single Pod with no external Postgres. This is the one non-production
+#     shortcut, taken purely to keep the module laptop-friendly.
+#   - In production you would set database.vendor=postgres (+ existingSecret),
+#     drop `start-dev` for the optimized `start` mode, front it with TLS, and
+#     scale replicas. The realm/client/users (imported below) do NOT change.
+# =============================================================================
+
+# Single replica for the laptop; the chart's default is an HA StatefulSet.
+replicas: 1
+
+image:
+  tag: "26.4"
+
+# Run Keycloak in development mode and import the realm on startup.
+# `command: []` keeps the chart's own entrypoint; `args` replace the default
+# optimized `start` with `start-dev --import-realm`.
+command:
+  - "/opt/keycloak/bin/kc.sh"
+args:
+  - "start-dev"
+  - "--import-realm"
+
+# `dev-file` keeps all state in an ephemeral file DB inside the Pod — no
+# external database to run. State is lost on Pod restart, which is fine: the
+# realm is re-imported every boot from the ConfigMap, so the environment is
+# always reproducible.
+database:
+  vendor: dev-file
+
+# Serve Keycloak at the root path (chart default is "/auth", a legacy prefix).
+# Issuer URLs then look like http://localhost:8180/realms/argocd, matching what
+# we configure in oauth2-proxy and what the realm import expects.
+http:
+  relativePath: "/"
+
+# Pin the externally-reachable base URL — the token `issuer`.
+#
+# THE ISSUER MUST BE ONE HOSTNAME THAT RESOLVES THE SAME ON BOTH SIDES:
+#   - the BROWSER reaches it (to log in), and
+#   - in-cluster clients (argocd-server for native OIDC, oauth2-proxy for edge
+#     auth) reach it (to fetch discovery / JWKS and verify the token `issuer`).
+#
+# `localhost` cannot do this: inside a Pod `localhost` is always the Pod itself,
+# and the port-forward port (:8180) is meaningless in-cluster. So we use a real
+# DNS name, `keycloak.training.local:8180`, and make it resolve on both sides:
+#   - BROWSER : add `127.0.0.1 keycloak.training.local` to /etc/hosts; the
+#               port-forward (scripts/port-forward.sh) binds :8180 → Keycloak.
+#   - CLUSTER : install.sh adds a CoreDNS `hosts` entry mapping
+#               keycloak.training.local → the Keycloak Service ClusterIP, and
+#               exposes the Service on :8180 too (service.extraPorts below), so
+#               the SAME host:port works from argocd-server / oauth2-proxy Pods.
+# This is the laptop-equivalent of production's "Keycloak behind an Ingress at a
+# single hostname that both users and in-cluster services resolve".
+#
+# KC_HOSTNAME_STRICT=false relaxes Keycloak's own admin-URL checks.
+extraEnv: |
+  - name: KC_HOSTNAME
+    value: "http://keycloak.training.local:8180"
+  - name: KC_HOSTNAME_STRICT
+    value: "false"
+  - name: KC_BOOTSTRAP_ADMIN_USERNAME
+    value: "admin"
+  - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+    value: "admin"
+
+# Mount the realm-import ConfigMap (apps/keycloak/realm-configmap.yaml) into the
+# directory Keycloak scans when `--import-realm` is set.
+extraVolumes: |
+  - name: realm-import
+    configMap:
+      name: keycloak-realm-argocd
+extraVolumeMounts: |
+  - name: realm-import
+    mountPath: /opt/keycloak/data/import
+    readOnly: true
+
+# Laptop-sized footprint.
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    memory: 1Gi
+
+# No Prometheus operator in the training cluster.
+metrics:
+  enabled: false
+
+# Reached via `kubectl port-forward` (scripts/port-forward.sh); no Ingress.
+# The Service listens on :8180 (not the chart default :80) so the in-cluster
+# issuer host:port `keycloak.training.local:8180` points at a Service that
+# actually serves on that port — the SAME host:port the browser uses. One
+# issuer, reachable identically inside and outside the cluster.
+service:
+  type: ClusterIP
+  httpPort: 8180

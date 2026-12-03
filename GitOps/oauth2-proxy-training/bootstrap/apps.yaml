@@ -1,0 +1,133 @@
+# =============================================================================
+# Child Applications for the oauth2-proxy training module (synced by the root
+# app-of-apps). Three components, each a standard ArgoCD Application:
+#
+#   1. keycloak      — upstream codecentric/keycloakx chart + our values
+#                      (multi-source: chart from the Helm repo, values from Git),
+#                      plus the realm-import ConfigMap from Git.
+#   2. oauth2-proxy  — upstream oauth2-proxy chart + our values, plus the demo
+#                      credentials Secret from Git.
+#   3. coredns       — an idempotent Job that injects the issuer-host `rewrite`
+#                      rule into kube-system/coredns so in-cluster clients can
+#                      resolve keycloak.training.local to the Keycloak Service.
+#
+# The Argo CD native-OIDC config (oidc.config / RBAC / client secret) is NOT a
+# child app here: it lives declaratively in the base argocd-training module's
+# Argo CD Helm values (cluster-config/argocd-values.yaml), so it is restored by
+# the Argo CD release itself on boot — no kubectl patch.
+#
+# NOTE ON MULTI-SOURCE: each Helm Application uses TWO sources — the upstream
+# chart (pinned version) and THIS repo (for the values file via
+# `$values`). This is the idiomatic GitOps way to run an upstream chart while
+# keeping configuration in your own Git repo. The literal repoURL below matches
+# the argocd-training convention; update it if you fork.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: keycloak
+  namespace: argocd
+  labels:
+    training: oauth2-proxy
+spec:
+  project: default
+  sources:
+    # Upstream Keycloak chart.
+    - repoURL: https://codecentric.github.io/helm-charts
+      chart: keycloakx
+      targetRevision: 7.4.0
+      helm:
+        releaseName: keycloak
+        valueFiles:
+          - $values/GitOps/oauth2-proxy-training/apps/keycloak/values.yaml
+    # This repo — provides the values file (ref: values) AND the realm ConfigMap.
+    - repoURL: https://github.com/velocityX-br/veloxity-trainings.git
+      targetRevision: main
+      ref: values
+    - repoURL: https://github.com/velocityX-br/veloxity-trainings.git
+      targetRevision: main
+      path: GitOps/oauth2-proxy-training/apps/keycloak/manifests
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: keycloak
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: oauth2-proxy
+  namespace: argocd
+  labels:
+    training: oauth2-proxy
+spec:
+  project: default
+  sources:
+    # Upstream oauth2-proxy chart.
+    - repoURL: https://oauth2-proxy.github.io/manifests
+      chart: oauth2-proxy
+      targetRevision: 10.7.4
+      helm:
+        releaseName: oauth2-proxy
+        valueFiles:
+          - $values/GitOps/oauth2-proxy-training/apps/oauth2-proxy/values.yaml
+    # This repo — provides the values file (ref: values) AND the demo Secret.
+    - repoURL: https://github.com/velocityX-br/veloxity-trainings.git
+      targetRevision: main
+      ref: values
+    - repoURL: https://github.com/velocityX-br/veloxity-trainings.git
+      targetRevision: main
+      path: GitOps/oauth2-proxy-training/apps/oauth2-proxy/manifests
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: coredns-issuer-rewrite
+  namespace: argocd
+  labels:
+    training: oauth2-proxy
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/velocityX-br/veloxity-trainings.git
+    targetRevision: main
+    path: GitOps/oauth2-proxy-training/apps/coredns
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m

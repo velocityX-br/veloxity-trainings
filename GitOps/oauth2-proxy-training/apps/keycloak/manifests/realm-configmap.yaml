@@ -1,0 +1,317 @@
+# =============================================================================
+# Keycloak realm import — "identity as code".
+#
+# Keycloak can import a full realm on startup from a JSON file. We ship that
+# JSON as a ConfigMap and mount it into the container; `--import-realm` then
+# seeds EVERYTHING the training needs, with no clicking in the admin console:
+#
+#   - realm            : "argocd"
+#   - clients          :
+#       * "oauth2-proxy" (confidential, standard flow) — the OIDC client the
+#         edge proxy authenticates as (exercise 1 / the default pattern).
+#       * "argocd" (confidential, standard flow) — the client Argo CD uses for
+#         its OWN native OIDC login ("LOG IN VIA KEYCLOAK" button). Redirect
+#         URIs point at the Argo CD UI on http://localhost:8081 (reached via
+#         `kubectl port-forward svc/argocd-server 8081:80`).
+#   - client scopes    : the standard OIDC scopes (basic, profile, email,
+#                        roles, web-origins) PLUS a "groups" scope carrying a
+#                        group-membership mapper. A realm import REPLACES the
+#                        built-in scope set, so the standard scopes are listed
+#                        explicitly here — otherwise requesting `email`/`profile`
+#                        fails with "invalid_scope". oauth2-proxy requests the
+#                        `groups` scope, so it must EXIST as a client scope.
+#   - audience mapper  : so the issued token's `aud` contains our client
+#                        (required by oauth2-proxy's OIDC audience check)
+#   - groups           : argocd-admins, argocd-developers
+#   - users            : alice (argocd-admins) / bob (argocd-developers),
+#                        each with a fixed demo password
+#
+# In production this realm is managed by the Keycloak Operator or Terraform and
+# federates with your corporate LDAP/AD. The SHAPE is identical — only the
+# source of users differs. Everything here is deliberately committed in Git so
+# the training is reproducible offline; the client secret below is a DEMO value,
+# never reuse it anywhere real.
+# =============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: keycloak-realm-argocd
+  namespace: keycloak
+data:
+  argocd-realm.json: |
+    {
+      "realm": "argocd",
+      "enabled": true,
+      "displayName": "ArgoCD Training Realm",
+      "loginTheme": "keycloak",
+      "sslRequired": "none",
+      "clients": [
+        {
+          "clientId": "oauth2-proxy",
+          "name": "oauth2-proxy (ArgoCD edge auth)",
+          "enabled": true,
+          "protocol": "openid-connect",
+          "publicClient": false,
+          "standardFlowEnabled": true,
+          "directAccessGrantsEnabled": false,
+          "secret": "oauth2-proxy-training-secret",
+          "redirectUris": [
+            "http://localhost:4180/oauth2/callback"
+          ],
+          "webOrigins": [
+            "http://localhost:4180"
+          ],
+          "attributes": {
+            "pkce.code.challenge.method": "S256",
+            "post.logout.redirect.uris": "http://localhost:4180/*"
+          },
+          "defaultClientScopes": [
+            "basic",
+            "roles",
+            "web-origins",
+            "profile",
+            "email",
+            "groups"
+          ],
+          "protocolMappers": [
+            {
+              "name": "audience",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-audience-mapper",
+              "consentRequired": false,
+              "config": {
+                "included.client.audience": "oauth2-proxy",
+                "id.token.claim": "true",
+                "access.token.claim": "true"
+              }
+            }
+          ]
+        },
+        {
+          "clientId": "argocd",
+          "name": "Argo CD (native OIDC login)",
+          "enabled": true,
+          "protocol": "openid-connect",
+          "publicClient": false,
+          "standardFlowEnabled": true,
+          "directAccessGrantsEnabled": false,
+          "secret": "argocd-training-secret",
+          "redirectUris": [
+            "http://localhost:8081/auth/callback",
+            "http://localhost:8081/pkce/verify",
+            "http://localhost:8081/applications"
+          ],
+          "webOrigins": [
+            "http://localhost:8081"
+          ],
+          "attributes": {
+            "post.logout.redirect.uris": "http://localhost:8081/*"
+          },
+          "defaultClientScopes": [
+            "basic",
+            "roles",
+            "web-origins",
+            "profile",
+            "email",
+            "groups"
+          ],
+          "protocolMappers": [
+            {
+              "name": "audience",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-audience-mapper",
+              "consentRequired": false,
+              "config": {
+                "included.client.audience": "argocd",
+                "id.token.claim": "true",
+                "access.token.claim": "true"
+              }
+            }
+          ]
+        }
+      ],
+      "clientScopes": [
+        {
+          "name": "basic",
+          "description": "OpenID Connect scope for add all basic claims to the token",
+          "protocol": "openid-connect",
+          "attributes": { "include.in.token.scope": "false", "display.on.consent.screen": "false" },
+          "protocolMappers": [
+            {
+              "name": "auth_time",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-usersessionmodel-note-mapper",
+              "consentRequired": false,
+              "config": {
+                "user.session.note": "AUTH_TIME",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "claim.name": "auth_time",
+                "jsonType.label": "long"
+              }
+            }
+          ]
+        },
+        {
+          "name": "profile",
+          "description": "OpenID Connect built-in scope: profile",
+          "protocol": "openid-connect",
+          "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "true" },
+          "protocolMappers": [
+            {
+              "name": "username",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-usermodel-attribute-mapper",
+              "consentRequired": false,
+              "config": {
+                "userinfo.token.claim": "true",
+                "user.attribute": "username",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "claim.name": "preferred_username",
+                "jsonType.label": "String"
+              }
+            },
+            {
+              "name": "full name",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-full-name-mapper",
+              "consentRequired": false,
+              "config": {
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "userinfo.token.claim": "true"
+              }
+            }
+          ]
+        },
+        {
+          "name": "email",
+          "description": "OpenID Connect built-in scope: email",
+          "protocol": "openid-connect",
+          "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "true" },
+          "protocolMappers": [
+            {
+              "name": "email",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-usermodel-attribute-mapper",
+              "consentRequired": false,
+              "config": {
+                "userinfo.token.claim": "true",
+                "user.attribute": "email",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "claim.name": "email",
+                "jsonType.label": "String"
+              }
+            },
+            {
+              "name": "email verified",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-usermodel-property-mapper",
+              "consentRequired": false,
+              "config": {
+                "userinfo.token.claim": "true",
+                "user.attribute": "emailVerified",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "claim.name": "email_verified",
+                "jsonType.label": "boolean"
+              }
+            }
+          ]
+        },
+        {
+          "name": "roles",
+          "description": "OpenID Connect scope for add user roles to the access token",
+          "protocol": "openid-connect",
+          "attributes": { "include.in.token.scope": "false", "display.on.consent.screen": "true" },
+          "protocolMappers": [
+            {
+              "name": "realm roles",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-usermodel-realm-role-mapper",
+              "consentRequired": false,
+              "config": {
+                "user.attribute": "foo",
+                "access.token.claim": "true",
+                "claim.name": "realm_access.roles",
+                "jsonType.label": "String",
+                "multivalued": "true"
+              }
+            }
+          ]
+        },
+        {
+          "name": "web-origins",
+          "description": "OpenID Connect scope for add allowed web origins to the access token",
+          "protocol": "openid-connect",
+          "attributes": { "include.in.token.scope": "false", "display.on.consent.screen": "false" },
+          "protocolMappers": [
+            {
+              "name": "allowed web origins",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-allowed-origins-mapper",
+              "consentRequired": false,
+              "config": { "access.token.claim": "true" }
+            }
+          ]
+        },
+        {
+          "name": "groups",
+          "description": "ArgoCD group membership",
+          "protocol": "openid-connect",
+          "attributes": {
+            "include.in.token.scope": "true",
+            "display.on.consent.screen": "false"
+          },
+          "protocolMappers": [
+            {
+              "name": "groups",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-group-membership-mapper",
+              "consentRequired": false,
+              "config": {
+                "full.path": "false",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "claim.name": "groups",
+                "userinfo.token.claim": "true"
+              }
+            }
+          ]
+        }
+      ],
+      "defaultDefaultClientScopes": [ "basic", "roles", "web-origins" ],
+      "defaultOptionalClientScopes": [ "profile", "email", "groups" ],
+      "groups": [
+        { "name": "argocd-admins" },
+        { "name": "argocd-developers" }
+      ],
+      "users": [
+        {
+          "username": "alice",
+          "enabled": true,
+          "emailVerified": true,
+          "email": "alice@training.local",
+          "firstName": "Alice",
+          "lastName": "Admin",
+          "credentials": [
+            { "type": "password", "value": "password", "temporary": false }
+          ],
+          "groups": [ "/argocd-admins" ]
+        },
+        {
+          "username": "bob",
+          "enabled": true,
+          "emailVerified": true,
+          "email": "bob@training.local",
+          "firstName": "Bob",
+          "lastName": "Developer",
+          "credentials": [
+            { "type": "password", "value": "password", "temporary": false }
+          ],
+          "groups": [ "/argocd-developers" ]
+        }
+      ]
+    }

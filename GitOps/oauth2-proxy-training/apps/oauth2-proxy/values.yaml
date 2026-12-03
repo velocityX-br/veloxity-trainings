@@ -1,0 +1,114 @@
+# =============================================================================
+# Helm values for oauth2-proxy — the AUTHENTICATION EDGE in front of ArgoCD.
+#
+# Chart : oauth2-proxy/oauth2-proxy 10.7.4  (app v7.15.x)
+# Role  : a reverse proxy that sits BETWEEN the user and argocd-server.
+#         Unauthenticated requests are bounced to Keycloak; only after a
+#         successful OIDC login are they proxied through to ArgoCD.
+#
+#   Browser ──▶ oauth2-proxy ──▶ (Keycloak login) ──▶ argocd-server
+#   localhost:4180   keycloak.training.local:8180         svc :80
+#
+# This is the production pattern described in the argocd-training module's
+# own comments ("the server is fronted by Istio + oauth2-proxy + Dex"): auth is
+# solved ONCE at the edge, and the same proxy can protect any number of
+# upstream apps (ArgoCD today, Grafana/Prometheus tomorrow) without those apps
+# implementing OIDC themselves.
+#
+# ArgoCD itself is configured for anonymous + RBAC (apps/argocd-config): it
+# trusts that anything reaching it already passed the proxy. See docs/README.
+# =============================================================================
+
+config:
+  # Credentials come from the committed demo Secret (apps/oauth2-proxy/
+  # secret.yaml), not from inline plaintext. In production this Secret is
+  # produced by Vault / External Secrets.
+  existingSecret: oauth2-proxy
+
+  # Legacy-format config file. Everything that defines HOW we authenticate and
+  # WHAT we protect lives here.
+  configFile: |-
+    # --- Identity provider: self-hosted Keycloak (keycloak-oidc provider) -----
+    provider = "keycloak-oidc"
+
+    # OIDC ISSUER — one hostname, reachable identically inside and outside the
+    # cluster. Keycloak mints tokens whose `issuer` is
+    # http://keycloak.training.local:8180/realms/argocd (KC_HOSTNAME). That host
+    # resolves BOTH for the browser (via /etc/hosts + port-forward) AND for this
+    # Pod (via a CoreDNS `hosts` entry + the Service listening on :8180). Because
+    # the issuer is the same everywhere, oauth2-proxy can simply do standard OIDC
+    # discovery against it — no split login_url/redeem_url/jwks_url workaround.
+    oidc_issuer_url = "http://keycloak.training.local:8180/realms/argocd"
+    # PKCE — the production default for public-facing auth flows.
+    code_challenge_method = "S256"
+
+    # --- This proxy's own OAuth client identity --------------------------------
+    # client_id / client_secret are injected from the existingSecret above.
+    # Where Keycloak sends the browser back after login; must exactly match the
+    # client's Valid Redirect URI in the realm import.
+    redirect_url = "http://localhost:4180/oauth2/callback"
+
+    # --- Who is allowed in -----------------------------------------------------
+    # Gate on Keycloak group membership (the realm ships a `groups` claim
+    # mapper). Only members of these groups get past the proxy; everyone else
+    # is rejected even after a valid Keycloak login.
+    allowed_groups = ["argocd-admins", "argocd-developers"]
+    # Group membership is the real gate, so accept any verified email domain.
+    email_domains = ["*"]
+
+    # --- What we protect (the upstream) ----------------------------------------
+    # After auth, proxy straight through to the ArgoCD API/UI Service. No Ingress
+    # controller needed — this keeps the training laptop-friendly. In production
+    # the upstream would be the same argocd-server Service behind Istio.
+    upstreams = ["http://argocd-server.argocd.svc.cluster.local:80"]
+
+    # --- Session / cookie behaviour --------------------------------------------
+    cookie_secret_file = ""
+    cookie_name = "_oauth2_proxy"
+    # Plain HTTP in training (no TLS on localhost port-forward). In production
+    # this is true and cookies are HTTPS-only.
+    cookie_secure = false
+    cookie_samesite = "lax"
+    cookie_expire = "4h"
+    cookie_refresh = "1h"
+
+    # --- UX / proxy behaviour --------------------------------------------------
+    # Skip the extra "Sign in with Keycloak" interstitial button — go straight
+    # to the IdP. Good UX for a single-provider setup.
+    skip_provider_button = true
+    # Pass identity to the upstream as headers (useful for auditing/logging).
+    set_xauthrequest = true
+    pass_access_token = true
+    pass_authorization_header = true
+    # Bind on all interfaces inside the Pod.
+    http_address = "0.0.0.0:4180"
+    # ArgoCD uses WebSockets (live logs/events); let them through untouched.
+    reverse_proxy = true
+
+  # The chart also auto-injects upstreams into a ConfigMap for the legacy path;
+  # emailDomains is required by the generator even though we set it in the file.
+  emailDomains: ["*"]
+
+# Reached via `kubectl port-forward svc/oauth2-proxy 4180:4180`
+# (scripts/port-forward.sh). No Ingress in the training cluster.
+service:
+  type: ClusterIP
+  portNumber: 4180
+
+# This proxy runs in the ArgoCD namespace so it can reach argocd-server over
+# cluster DNS and share its lifecycle with the thing it protects.
+# (namespace is set by the ArgoCD Application in bootstrap/apps.yaml)
+
+# No bundled Redis session store needed for a single-replica training proxy;
+# sessions live in the (encrypted) cookie.
+sessionStorage:
+  type: cookie
+
+# Laptop-sized footprint.
+replicaCount: 1
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 128Mi
