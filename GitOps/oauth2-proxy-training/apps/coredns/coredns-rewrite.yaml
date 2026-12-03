@@ -41,9 +41,14 @@ rules:
   - apiGroups: ["apps"]
     resources: ["deployments"]
     resourceNames: ["coredns"]
+    # 'patch' performs the rollout-restart (a metadata annotation patch).
+    # 'list'/'watch' are required by `kubectl rollout status`, which watches
+    # the Deployment until the new pods are ready. resourceNames cannot scope
+    # list/watch, so those two verbs apply to all deployments in kube-system.
     verbs: ["get", "patch"]
-  # 'patch' on deployments/restart is expressed as a patch to the Deployment;
-  # the rollout-restart annotation is a metadata patch, covered above.
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["list", "watch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -108,8 +113,11 @@ spec:
               fi
 
               # Insert the rule right after the opening ".:53 {" line, then write
-              # the whole Corefile back via `kubectl create ... --dry-run | apply`
-              # so we don't need a JSON encoder (busybox image, no python).
+              # the whole Corefile back by regenerating the ConfigMap YAML and
+              # `kubectl apply`-ing it. We avoid `kubectl patch --patch-file`
+              # because this image ships kubectl v1.19, which does not have that
+              # flag (it was added in v1.22), and we avoid a JSON encoder since
+              # the image has no python.
               NEW="$(printf '%s\n' "$CF" | awk -v rule="    $RULE" '
                 { print }
                 $0 ~ /^\.:53 \{/ && !done { print rule; done=1 }
@@ -118,7 +126,7 @@ spec:
               kubectl -n kube-system create configmap coredns \
                 --from-literal=Corefile="$NEW" \
                 --dry-run=client -o yaml \
-                | kubectl -n kube-system patch cm coredns --type merge --patch-file /dev/stdin
+                | kubectl -n kube-system apply -f -
 
               echo "rewrite rule injected; restarting CoreDNS."
               kubectl -n kube-system rollout restart deploy/coredns
