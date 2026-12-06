@@ -8,6 +8,6 @@ description: >
 type: application
 version: 0.1.0
 appVersion: "1.60.0"
-home: https://github.com/velocityX-br/veloxity-trainings/tree/main/GitOps/argocd-training/apps/ai-observability-chart
+home: https://github.com/velocityX-br/veloxity-trainings/tree/main/GitOps/ai-observability/chart
 maintainers:
   - name: veloxityX
