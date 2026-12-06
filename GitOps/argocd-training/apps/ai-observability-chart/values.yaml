@@ -23,18 +23,22 @@ stage: base
 #
 # docker.io is NOT reachable from the corporate lab network, so all images
 # default to the SAP-internal docker.io mirror, exactly like the source
-# deployment. The pull secret must exist IN THE TARGET NAMESPACE before the
-# release is installed (it is created out-of-band — never commit credentials):
+# deployment. That mirror allows ANONYMOUS pulls — verified — so no pull
+# secret is needed by default.
+#
+# NOTE: a STALE secret is worse than none. If the pods fail with
+# "failed to fetch oauth token: ... 401" while the same image pulls fine
+# anonymously, the attached credentials have expired — either refresh them
+# or remove them. Only attach a secret if your artifactory enforces auth:
 #
 #   kubectl -n <target-ns> create secret docker-registry int-repo-cred \
 #     --docker-server=dockerio.int.repositories.cloud.sap \
 #     --docker-username=<user> --docker-password=<token>
 #
 # On a network with plain internet access, switch the repositories below to
-# docker.io/... (or ghcr.io for the collector) and set imagePullSecrets: [].
+# docker.io/... (or ghcr.io for the collector) instead.
 # -----------------------------------------------------------------------------
-imagePullSecrets:
-  - name: int-repo-cred
+imagePullSecrets: []
 
 jaeger:
   enabled: true
