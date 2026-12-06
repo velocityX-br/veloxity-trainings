@@ -1,0 +1,76 @@
+{{- if .Values.otelCollector.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: otel-collector-config
+  labels:
+    {{- include "ai-observability.labels" . | nindent 4 }}
+    app.kubernetes.io/component: otel-collector
+data:
+  collector.yaml: |
+    # ===== 1. RECEIVERS: how data enters the collector =====
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:{{ .Values.otelCollector.service.ports.otlpGrpc }}
+          http:
+            endpoint: 0.0.0.0:{{ .Values.otelCollector.service.ports.otlpHttp }}
+
+    # ===== 2. PROCESSORS: how data is handled in-flight =====
+    processors:
+      # Drop data before the collector OOMs.
+      memory_limiter:
+        check_interval: 1s
+        limit_percentage: {{ .Values.otelCollector.config.memoryLimiter.limitPercentage }}
+        spike_limit_percentage: {{ .Values.otelCollector.config.memoryLimiter.spikeLimitPercentage }}
+      # Batch before sending to cut network overhead.
+      batch:
+        timeout: {{ .Values.otelCollector.config.batch.timeout }}
+        send_batch_size: {{ .Values.otelCollector.config.batch.sendBatchSize }}
+      # Stamp every record with the collector instance that processed it.
+      resource:
+        attributes:
+          - key: collector.name
+            value: {{ .Values.otelCollector.config.collectorName | quote }}
+            action: upsert
+
+    # ===== 3. EXPORTERS: where data goes =====
+    exporters:
+      # (a) debug: dump data to the collector log — the most instructive view.
+      debug:
+        verbosity: {{ .Values.otelCollector.config.debugVerbosity }}
+      # (b) traces -> Jaeger (OTLP gRPC, Jaeger has COLLECTOR_OTLP_ENABLED=true).
+      otlp/jaeger:
+        endpoint: {{ .Values.otelCollector.config.jaegerEndpoint | quote }}
+        tls:
+          insecure: true
+{{- if .Values.prometheus.enabled }}
+      # (c) metrics -> Prometheus native OTLP receiver.
+      otlphttp/prometheus:
+        endpoint: {{ .Values.otelCollector.config.prometheusEndpoint | quote }}
+        tls:
+          insecure: true
+{{- end }}
+
+    # ===== 4. SERVICE: assemble receivers/processors/exporters =====
+    service:
+      telemetry:
+        logs:
+          level: {{ .Values.otelCollector.config.telemetry.logsLevel }}
+        metrics:
+          address: {{ .Values.otelCollector.config.telemetry.metricsAddress | quote }}
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [memory_limiter, resource, batch]
+          exporters: [otlp/jaeger, debug]
+        metrics:
+          receivers: [otlp]
+          processors: [memory_limiter, resource, batch]
+          exporters: [{{- if .Values.prometheus.enabled }}otlphttp/prometheus, {{ end }}debug]
+        logs:
+          receivers: [otlp]
+          processors: [memory_limiter, resource, batch]
+          exporters: [debug]
+{{- end }}

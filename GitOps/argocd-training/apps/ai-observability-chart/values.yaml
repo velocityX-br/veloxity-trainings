@@ -1,0 +1,119 @@
+# =============================================================================
+# Default values for the ai-observability chart.
+#
+# Per-stage overrides live in values-<stage>.yaml and are selected by the
+# tenant-apps ApplicationSet (see ../../appsets/apps.yaml) based on the target
+# cluster's stage.
+#
+# ORIGIN: this chart is a Helm-ified migration of the manifests that used to
+# run in the `observability` namespace of the kind-gardener-ai-mcp cluster
+# (deployed via plain `kubectl apply` from the agent-chat project). Resource
+# names, ports, resources and the collector pipeline are kept 1:1 so the
+# migration can be diffed against the old cluster. Two deliberate changes:
+#   * otel-loadgen (demo trace generator) was NOT migrated.
+#   * Prometheus now scrapes the collector's real self-metrics port (8888);
+#     the old config pointed at :8889, which nothing ever listened on.
+# =============================================================================
+
+# Stage identity (also used as a Kubernetes label — keep it label-safe).
+stage: base
+
+# -----------------------------------------------------------------------------
+# Images & registry credentials
+#
+# docker.io is NOT reachable from the corporate lab network, so all images
+# default to the SAP-internal docker.io mirror, exactly like the source
+# deployment. The pull secret must exist IN THE TARGET NAMESPACE before the
+# release is installed (it is created out-of-band — never commit credentials):
+#
+#   kubectl -n <target-ns> create secret docker-registry int-repo-cred \
+#     --docker-server=dockerio.int.repositories.cloud.sap \
+#     --docker-username=<user> --docker-password=<token>
+#
+# On a network with plain internet access, switch the repositories below to
+# docker.io/... (or ghcr.io for the collector) and set imagePullSecrets: [].
+# -----------------------------------------------------------------------------
+imagePullSecrets:
+  - name: int-repo-cred
+
+jaeger:
+  enabled: true
+  image:
+    repository: dockerio.int.repositories.cloud.sap/jaegertracing/all-in-one
+    tag: "1.60.0"
+    pullPolicy: IfNotPresent
+  # all-in-one environment. SPAN_STORAGE_TYPE=memory means traces are lost on
+  # pod restart (fine for a dev/training stack; switch to badger + a PVC if
+  # you need durability).
+  env:
+    COLLECTOR_OTLP_ENABLED: "true"
+    SPAN_STORAGE_TYPE: memory
+  service:
+    type: ClusterIP
+    ports:
+      ui: 16686
+      otlpGrpc: 4317
+      otlpHttp: 4318
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+
+otelCollector:
+  enabled: true
+  image:
+    repository: dockerio.int.repositories.cloud.sap/otel/opentelemetry-collector-contrib
+    tag: "0.117.0"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    ports:
+      otlpGrpc: 4317
+      otlpHttp: 4318
+      # collector self-metrics (service.telemetry.metrics below)
+      metrics: 8888
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+  config:
+    # Traces are forwarded to the Jaeger OTLP gRPC port (service in this release).
+    jaegerEndpoint: "jaeger:4317"
+    # App metrics are pushed to Prometheus' native OTLP receiver (service in
+    # this release). Only used when prometheus.enabled=true.
+    prometheusEndpoint: "http://prometheus:9090/api/v1/otlp"
+    # resource attribute stamped on every span/metric passing through, so you
+    # can tell WHICH collector instance processed the data.
+    collectorName: "ai-observability"
+    debugVerbosity: detailed
+    batch:
+      timeout: 5s
+      sendBatchSize: 1024
+    memoryLimiter:
+      limitPercentage: 80
+      spikeLimitPercentage: 25
+    telemetry:
+      logsLevel: info
+      # Expose the collector's own metrics so Prometheus can scrape :8888.
+      metricsAddress: "0.0.0.0:8888"
+
+prometheus:
+  enabled: true
+  image:
+    repository: dockerio.int.repositories.cloud.sap/prom/prometheus
+    tag: "v3.1.0"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 9090
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+  # TSDB data dir is an emptyDir -> metrics are ephemeral (same as source).

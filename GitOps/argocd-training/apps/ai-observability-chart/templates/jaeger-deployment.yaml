@@ -1,0 +1,43 @@
+{{- if .Values.jaeger.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jaeger
+  labels:
+    {{- include "ai-observability.labels" . | nindent 4 }}
+    app.kubernetes.io/component: tracing-backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ai-observability
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: tracing-backend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ai-observability
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: tracing-backend
+        app.kubernetes.io/part-of: ai-observability
+    spec:
+      {{- include "ai-observability.imagePullSecrets" . | nindent 6 }}
+      containers:
+        - name: jaeger
+          image: "{{ .Values.jaeger.image.repository }}:{{ .Values.jaeger.image.tag }}"
+          imagePullPolicy: {{ .Values.jaeger.image.pullPolicy }}
+          env:
+            - name: COLLECTOR_OTLP_ENABLED
+              value: {{ .Values.jaeger.env.COLLECTOR_OTLP_ENABLED | quote }}
+            - name: SPAN_STORAGE_TYPE
+              value: {{ .Values.jaeger.env.SPAN_STORAGE_TYPE | quote }}
+          ports:
+            - name: ui
+              containerPort: {{ .Values.jaeger.service.ports.ui }}
+            - name: otlp-grpc
+              containerPort: {{ .Values.jaeger.service.ports.otlpGrpc }}
+            - name: otlp-http
+              containerPort: {{ .Values.jaeger.service.ports.otlpHttp }}
+          resources:
+            {{- toYaml .Values.jaeger.resources | nindent 12 }}
+{{- end }}
