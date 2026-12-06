@@ -46,7 +46,15 @@ in Argo CD needs to be touched — that is the point of the data-driven appset.
 ## Prerequisites
 
 The lab network cannot reach docker.io, so images default to the SAP-internal
-mirror and need a pull secret **in the target namespace, before first sync**:
+mirror. That mirror allows **anonymous pulls** (verified), so no pull secret is
+needed — `imagePullSecrets: []` is the default.
+
+> A stale secret is worse than none: if pods fail with
+> `failed to fetch oauth token: ... 401`, the attached credentials have
+> expired. Either refresh them or drop them (anonymous will work again).
+
+If your artifactory instance enforces authentication, create a secret in the
+target namespace and reference it via `imagePullSecrets`:
 
 ```bash
 kubectl -n dev-ai-observability create secret docker-registry int-repo-cred \
@@ -55,8 +63,7 @@ kubectl -n dev-ai-observability create secret docker-registry int-repo-cred \
 ```
 
 On an open network, switch `*.image.repository` to `docker.io/...`
-(collector: `ghcr.io/open-telemetry/opentelemetry-collector-releases/otelcol-contrib`)
-and set `imagePullSecrets: []`.
+(collector: `ghcr.io/open-telemetry/opentelemetry-collector-releases/otelcol-contrib`).
 
 ## Using it from your laptop (port-forwards)
 
@@ -94,7 +101,7 @@ the span: `kubectl -n dev-ai-observability logs deploy/otel-collector`.
 | Key | Default | Purpose |
 | --- | --- | --- |
 | `stage` | `base` | Stage label stamped on every resource |
-| `imagePullSecrets` | `[{name: int-repo-cred}]` | Pull secret for the SAP docker.io mirror |
+| `imagePullSecrets` | `[]` | Pull secrets; the SAP mirror allows anonymous pulls — only needed if your artifactory enforces auth |
 | `jaeger.image` | all-in-one `1.60.0` | Jaeger image |
 | `jaeger.env.SPAN_STORAGE_TYPE` | `memory` | Span storage backend |
 | `jaeger.service.ports.ui` | `16686` | Jaeger UI port |
