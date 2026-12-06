@@ -1,9 +1,9 @@
 # =============================================================================
 # Default values for the ai-observability chart.
 #
-# Per-stage overrides live in values-<stage>.yaml and are selected by the
-# tenant-apps ApplicationSet (see ../../appsets/apps.yaml) based on the target
-# cluster's stage.
+# Per-stage overrides live in values-<stage>.yaml and are selected by this
+# module's Applications in ../bootstrap/applications/apps.yaml (one stanza per
+# stage: namespace <stage>-ai-observability, project ai-observability).
 #
 # ORIGIN: this chart is a Helm-ified migration of the manifests that used to
 # run in the `observability` namespace of the kind-gardener-ai-mcp cluster

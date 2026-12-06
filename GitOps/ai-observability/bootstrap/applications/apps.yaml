@@ -1,0 +1,56 @@
+# =============================================================================
+# Child Applications for the ai-observability module (synced by the root
+# app-of-apps). One Application per STAGE; each installs the local chart at
+# ../../chart with the stage's values file into <stage>-ai-observability.
+#
+# Conventions (mirroring oauth2-proxy-training/bootstrap/applications/apps.yaml):
+#   - repoURL / targetRevision are committed LITERALS. Only the root app gets
+#     REPO_URL/REVISION substituted (it is applied by hand via install.sh);
+#     files in this synced directory are read raw from Git, so placeholders
+#     here would be synced literally and break.
+#   - targetRevision: main — this is infrastructure, deliberately decoupled
+#     from the experimental branch the tenant appset may be tracking. If you
+#     fork, update repoURL below.
+#
+# Adding a stage: copy the stanza, bump stage in name/labels/namespace/valueFiles.
+# The AppProject already permits every *-ai-observability namespace.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ai-observability-dev
+  namespace: argocd
+  labels:
+    app: ai-observability
+    stage: dev
+spec:
+  # Component isolation — NOT the shared `dev` environment project used by the
+  # tenant apps. See project.yaml for what this boundary enforces.
+  project: ai-observability
+  source:
+    repoURL: https://github.com/velocityX-br/veloxity-trainings.git
+    targetRevision: main
+    path: GitOps/ai-observability/chart
+    helm:
+      # Same release name the old appset-generated app used
+      # (ai-observability-dev-in-cluster): helm release + instance labels carry
+      # over unchanged, so the cutover was a no-op for resource identities.
+      releaseName: ai-observability-dev
+      valueFiles:
+        - values-dev.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dev-ai-observability
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m

@@ -30,18 +30,21 @@ migration can be diffed against the old cluster. Deliberate changes:
 
 ## How it deploys (GitOps)
 
-The chart is discovered by the `tenant-apps` ApplicationSet
-(see [`../../appsets/apps.yaml`](../../appsets/apps.yaml)):
+The chart is deployed by its own module — `GitOps/ai-observability/` —
+not by the tenant-apps ApplicationSet:
 
-* `envs/dev.json` declares `{ app: ai-observability, stage: dev }`.
-* The ApplicationSet fans it out to every cluster labelled
-  `training=true, stage-dev=true` — locally that is the in-cluster destination
-  of the `kind-gitops-training` cluster.
-* The generated Argo CD Application `ai-observability-dev-in-cluster` installs
-  this chart with `values-dev.yaml` into namespace `dev-ai-observability`.
+* `bootstrap/000-root-app.yaml` is applied by hand (`scripts/install.sh`)
+  and syncs `bootstrap/applications/`.
+* `bootstrap/applications/project.yaml` defines the `ai-observability`
+  AppProject — the component isolation boundary (destinations locked to
+  `*-ai-observability` namespaces, source locked to this repo).
+* `bootstrap/applications/apps.yaml` defines the Argo CD Application
+  `ai-observability-dev`: this chart with `values-dev.yaml`, into namespace
+  `dev-ai-observability`, project `ai-observability`.
 
-Adding another stage = add `envs/<stage>.json` + `values-<stage>.yaml`. Nothing
-in Argo CD needs to be touched — that is the point of the data-driven appset.
+Adding another stage = copy the Application stanza in that file with the new
+stage (namespace `<stage>-ai-observability`, `values-<stage>.yaml`). The
+AppProject already allows every `*-ai-observability` namespace.
 
 ## Prerequisites
 

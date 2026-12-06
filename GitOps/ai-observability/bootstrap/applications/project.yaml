@@ -1,0 +1,69 @@
+# =============================================================================
+# AppProject `ai-observability` — the COMPONENT isolation boundary.
+#
+# The tenant-apps ApplicationSet (argocd-training) isolates by ENVIRONMENT:
+# every business app in stage <s> runs in project <s> and may only touch
+# namespaces <s>-*. This module isolates by COMPONENT instead: the whole AI
+# observability stack (Jaeger + OTel Collector + Prometheus) lives in its own
+# project so that:
+#
+#   - syncing / pruning / rolling the monitoring stack can NEVER affect, or be
+#     affected by, the tenant business apps (podinfo, frontend, ...), and
+#     vice versa;
+#   - Argo CD RBAC can grant (or withhold) access to monitoring alone, e.g.
+#     give an on-call role full control over this project and nothing else;
+#   - the stack tracks `main` directly, decoupled from whatever experiment the
+#     tenant appset branch is currently running.
+#
+# Boundary enforced here:
+#   - sourceRepos   : only this repository may be deployed from
+#   - destinations  : only namespaces matching *-ai-observability
+#   - resource lists: namespaces + any namespaced kinds (same shape as the
+#                     environment projects in argocd-training/appsets/projects.yaml)
+#
+# CAVEAT (documented, accepted): the `dev` environment project allows
+# `dev-*`, which also matches `dev-ai-observability`. Argo CD destination
+# patterns are allow-globs only, so an overlap cannot be expressed as a deny.
+# The convention "only the ai-observability project deploys into
+# *-ai-observability namespaces" is what keeps this clean in practice; RBAC
+# (who may create Applications in which project) is the hard boundary.
+#
+# The sync-wave "-1" makes the root app apply this project BEFORE the child
+# Applications in apps.yaml that reference it (otherwise they would be
+# briefly rejected with "project not found" until the next reconcile).
+#
+# RBAC extension sketch (NOT enabled here — would live in Argo CD's own
+# config, see argocd-training/cluster-config/argocd-values.yaml):
+#   AppProject roles:
+#     roles:
+#       - name: oncall
+#         policies: ['p, proj:ai-observability:oncall, applications, get, ai-observability/*, allow',
+#                    'p, proj:ai-observability:oncall, applications, sync, ai-observability/*, allow']
+#         groups: ['argocd-developers']
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: ai-observability
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: >
+    AI observability stack (OpenTelemetry Collector, Jaeger, Prometheus) —
+    component-isolated from the environment projects of the tenant apps.
+  sourceRepos:
+    - https://github.com/velocityX-br/veloxity-trainings.git
+  destinations:
+    # Any cluster, but ONLY observability namespaces — the namespace pattern
+    # is the placement boundary (mirrors the <stage>-* convention).
+    - server: '*'
+      namespace: '*-ai-observability'
+  clusterResourceWhitelist:
+    - group: ''
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - group: '*'
+      kind: '*'

@@ -1,0 +1,36 @@
+# =============================================================================
+# Root "app-of-apps" for the ai-observability module.
+#
+# Mirrors oauth2-proxy-training/bootstrap/000-root-app.yaml: ONE Application
+# you apply by hand (scripts/install.sh substitutes REPO_URL / REVISION /
+# REPO_BASE_PATH first). Everything else — the ai-observability AppProject and
+# the stage Applications in bootstrap/applications/ — flows from here, Git-
+# managed.
+#
+# IMPORTANT: the root app's source path is bootstrap/applications (NOT
+# bootstrap/), so it does NOT sync THIS file (000-root-app.yaml). If the root
+# app pointed at bootstrap/, it would treat its own definition as a managed
+# resource and overwrite its live spec with the unsubstituted REPO_URL/REVISION
+# placeholders — a self-clobbering loop. Same split as the other modules:
+# root-app definition in bootstrap/, children in the synced directory.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ai-observability-root-app
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: REPO_URL
+    targetRevision: REVISION
+    path: REPO_BASE_PATHai-observability/bootstrap/applications
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
