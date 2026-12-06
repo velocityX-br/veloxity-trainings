@@ -1,0 +1,10 @@
+# prod overrides (not deployed by any envs/*.json yet — kept for symmetry)
+stage: prod
+otelCollector:
+  config:
+    collectorName: "ai-observability-prod"
+prometheus:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi

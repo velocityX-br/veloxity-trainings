@@ -1,0 +1,5 @@
+# dev overrides
+stage: dev
+otelCollector:
+  config:
+    collectorName: "ai-observability-dev"

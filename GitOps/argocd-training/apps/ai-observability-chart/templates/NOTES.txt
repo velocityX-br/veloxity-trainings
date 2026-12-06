@@ -1,0 +1,21 @@
+AI observability stack (release {{ .Release.Name }}) deployed to namespace {{ .Release.Namespace }}.
+
+Components:
+  * otel-collector  — OTLP ingest (grpc {{ .Values.otelCollector.service.ports.otlpGrpc }} / http {{ .Values.otelCollector.service.ports.otlpHttp }})
+  * jaeger          — trace storage + UI ({{ .Values.jaeger.service.ports.ui }})
+{{- if .Values.prometheus.enabled }}
+  * prometheus      — metrics backend ({{ .Values.prometheus.service.port }})
+{{- end }}
+
+Point your workload at the collector (from your laptop via port-forward):
+
+  kubectl -n {{ .Release.Namespace }} port-forward svc/otel-collector {{ .Values.otelCollector.service.ports.otlpHttp }}:{{ .Values.otelCollector.service.ports.otlpHttp }}
+  export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:{{ .Values.otelCollector.service.ports.otlpHttp }}
+  export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+
+Then open the traces in Jaeger:
+
+  kubectl -n {{ .Release.Namespace }} port-forward svc/jaeger {{ .Values.jaeger.service.ports.ui }}:{{ .Values.jaeger.service.ports.ui }}
+  open http://127.0.0.1:{{ .Values.jaeger.service.ports.ui }}
+
+See this chart's README.md for the full end-to-end smoke test.

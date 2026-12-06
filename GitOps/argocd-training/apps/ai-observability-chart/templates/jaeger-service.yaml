@@ -1,0 +1,25 @@
+{{- if .Values.jaeger.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: jaeger
+  labels:
+    {{- include "ai-observability.labels" . | nindent 4 }}
+    app.kubernetes.io/component: tracing-backend
+spec:
+  type: {{ .Values.jaeger.service.type }}
+  selector:
+    app.kubernetes.io/name: ai-observability
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: tracing-backend
+  ports:
+    - name: ui
+      port: {{ .Values.jaeger.service.ports.ui }}
+      targetPort: ui
+    - name: otlp-grpc
+      port: {{ .Values.jaeger.service.ports.otlpGrpc }}
+      targetPort: otlp-grpc
+    - name: otlp-http
+      port: {{ .Values.jaeger.service.ports.otlpHttp }}
+      targetPort: otlp-http
+{{- end }}

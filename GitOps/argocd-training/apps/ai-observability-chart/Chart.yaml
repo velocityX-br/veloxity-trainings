@@ -1,0 +1,13 @@
+apiVersion: v2
+name: ai-observability
+description: >
+  Self-contained observability stack for AI agent workloads: OpenTelemetry
+  Collector (OTLP ingest) -> Jaeger (trace storage + UI) + Prometheus
+  (metrics via OTLP receiver). Migrated 1:1 from the hand-applied manifests
+  that used to run in the kind-gardener-ai-mcp cluster (observability ns).
+type: application
+version: 0.1.0
+appVersion: "1.60.0"
+home: https://github.com/velocityX-br/veloxity-trainings/tree/main/GitOps/argocd-training/apps/ai-observability-chart
+maintainers:
+  - name: veloxityX

@@ -1,0 +1,29 @@
+{{- if .Values.prometheus.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  labels:
+    {{- include "ai-observability.labels" . | nindent 4 }}
+    app.kubernetes.io/component: metrics-backend
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+      evaluation_interval: 15s
+    scrape_configs:
+      # OTel Collector self-metrics (service.telemetry.metrics address).
+      - job_name: 'otel-collector'
+        static_configs:
+          - targets: ['otel-collector:{{ .Values.otelCollector.service.ports.metrics }}']
+      - job_name: 'prometheus'
+        static_configs:
+          - targets: ['localhost:{{ .Values.prometheus.service.port }}']
+    # App metrics arrive via the collector's otlphttp/prometheus exporter
+    # (--web.enable-otlp-receiver). Promote resource attributes to labels.
+    otlp:
+      promote_resource_attributes:
+        - service.name
+        - service.namespace
+        - k8s.pod.name
+{{- end }}
