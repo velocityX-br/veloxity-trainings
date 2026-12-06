@@ -59,7 +59,12 @@ spec:
                   'stage-{{.stage}}': "true"
 
   syncPolicy:
-    applicationsSync: create-update
+    # create-delete (not create-update): deleting an envs/<stage>.json must
+    # actually RETIRE the generated Application, as documented above. With
+    # create-update the orphaned Application lingers forever with sync status
+    # Unknown once its git path disappears. preserveResourcesOnDeletion:false
+    # then makes the app's finalizer cascade-delete the workloads.
+    applicationsSync: create-delete
     preserveResourcesOnDeletion: false
 
   template:
