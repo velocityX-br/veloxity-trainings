@@ -1,0 +1,44 @@
+# =============================================================================
+# kagent root app-of-apps.
+#
+# This file is the ONLY manifest an operator applies by hand. It is rendered by
+# scripts/install.sh with REPO_URL, REVISION and REPO_BASE_PATH substituted.
+# The root Application stays in the built-in `default` project because the
+# dedicated `kagent` AppProject is created by the applications below.
+#
+# The root app deliberately syncs only bootstrap/applications. It does not
+# manage itself, so an upstream sync or a bad child manifest cannot replace the
+# entry point that is performing the sync.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kagent-root
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: kagent
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: REPO_URL
+    targetRevision: REVISION
+    path: REPO_BASE_PATH/kagent/gitops/bootstrap/applications
+    directory:
+      recurse: false
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m

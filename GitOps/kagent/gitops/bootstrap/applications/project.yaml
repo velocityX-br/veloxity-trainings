@@ -1,0 +1,43 @@
+# =============================================================================
+# AppProject `kagent` — component isolation boundary for the whole kagent stack.
+#
+# The project can only deploy from the GitOps repository into the `kagent`
+# namespace of the cluster registered as `kagent-dev`. It has no access to the
+# tenant dev/staging/prod namespaces or to any other source repository.
+#
+# Cluster-scoped permissions are limited to what the two charts need:
+#   - Namespace              (CreateNamespace=true)
+#   - CustomResourceDefinition (kagent-crds)
+#   - ClusterRole/Binding    (kagent controller and kagent-tools)
+#
+# Sync-wave -1 creates this project before the child Applications that refer to
+# it. The root app itself remains in `default` so it can create the project.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: kagent
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: kagent control plane, CRDs and built-in Harness runtime — isolated from tenant applications.
+  sourceRepos:
+    - https://github.com/velocityX-br/veloxity-trainings.git
+  destinations:
+    - name: kagent-dev
+      namespace: kagent
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+    - group: apiextensions.k8s.io
+      kind: CustomResourceDefinition
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRole
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRoleBinding
+  namespaceResourceWhitelist:
+    - group: "*"
+      kind: "*"

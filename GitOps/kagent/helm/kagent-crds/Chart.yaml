@@ -1,0 +1,7 @@
+apiVersion: v2
+name: kagent-crds
+description: CRDs for kagent
+type: application
+version: 1.0.0-rc3-45-ge8b9f53d
+annotations:
+  "org.opencontainers.image.source": "https://github.com/kagent-dev/kagent"

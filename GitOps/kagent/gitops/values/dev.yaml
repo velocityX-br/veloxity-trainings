@@ -1,0 +1,69 @@
+# =============================================================================
+# kagent — development environment values
+#
+# This file contains environment/placement configuration only. It deliberately
+# does not contain provider API keys or database credentials. The referenced
+# Secrets must exist in the destination namespace before the Application syncs.
+#
+# The chart itself is the kagent source chart vendored at ../../helm/kagent.
+# Image tags are pinned separately from the chart version so an upstream source
+# sync cannot accidentally deploy an image that has not been built/published.
+# =============================================================================
+
+namespaceOverride: kagent
+
+# Images built by the fork and pushed to the local development registry.
+registry: localhost:5001
+tag: v1.0.0-rc3-38-g7f9d5050
+imagePullPolicy: Always
+
+controller:
+  image:
+    pullPolicy: Always
+  substrateClientCertificate:
+    enabled: true
+
+ui:
+  image:
+    pullPolicy: Always
+
+config:
+  server:
+    grpcReflection: true
+  substrate:
+    apiEndpoint: dns:///api.ate-system.svc:443
+    routerUrl: https://atenet-router.ate-system.svc:443
+  # Digest-pinned Harness runtime images built from this fork. Keeping them in
+  # values avoids the chart's generated (and upstream-gitignored)
+  # files/builtin-harness-images.json.
+  harnessImages:
+    release: v1.0.0-rc3-38-g7f9d5050
+    kagent: localhost:5001/kagent-dev/kagent/golang-adk@sha256:d1a14a269cbd8853fb61e0a60b974b74570fd2595d049f4ee6c3f9a23746aa9b
+    claude: localhost:5001/kagent-dev/kagent/claude-harness@sha256:998e9d8d78cf7d767eace9d47fdc8b7182a633498fa1e2448cfa591561250974
+    codex: localhost:5001/kagent-dev/kagent/codex-harness@sha256:b3cf17265c668a69a9d0e5c55f98bc485391d7d60389ed4d58c710ffbc0ea2e7
+
+database:
+  postgres:
+    clientCertificate:
+      enabled: true
+    ownerConnectionStringSecretRef:
+      name: kagent-postgres-owner
+      key: ownerConnectionString
+    readWriteConnectionStringSecretRef:
+      name: kagent-postgres-readwrite
+      key: readWriteConnectionString
+
+providers:
+  default: openAI
+  openAI:
+    # The chart creates the default ModelConfig but not the Secret. This keeps
+    # OPENAI_API_KEY out of Git.
+    apiKeySecretRef: kagent-openai
+    apiKeySecretKey: OPENAI_API_KEY
+
+harnesses:
+  enabled: true
+
+substrateWorkerPool:
+  create: true
+  workerImage: ghcr.io/kagent-dev/substrate/ateworker-gvisor:v1.0.0

@@ -1,0 +1,100 @@
+# =============================================================================
+# Child Applications for kagent.
+#
+# These files are read RAW from Git by the root app, so repoURL and
+# targetRevision are committed literals. If you fork the GitOps repository,
+# change both values here and in project.yaml.
+#
+# Both charts come from the vendored kagent source tree. The kagent chart is
+# rendered with the environment values file through an Argo CD multi-source
+# Application (`$values`), which keeps secrets out of the chart and values out
+# of the upstream source tree.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kagent-crds
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: kagent
+    kagent.dev/component: crds
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: kagent
+  source:
+    repoURL: https://github.com/velocityX-br/veloxity-trainings.git
+    targetRevision: main
+    path: GitOps/kagent/helm/kagent-crds
+    helm:
+      releaseName: kagent-crds
+  destination:
+    name: kagent-dev
+    namespace: kagent
+  syncPolicy:
+    automated:
+      # Deleting a CRD deletes every custom resource of that kind. Keep
+      # pruning manual so an upstream removal cannot silently destroy Agents,
+      # Sessions, ModelConfigs, or Harnesses.
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      # Client-side apply adopts the CRDs from the previous imperative Helm
+      # install without requiring ownership of every field. New installs can
+      # switch to ServerSideApply=true after the first successful sync.
+      - ServerSideApply=false
+      - ApplyOutOfSyncOnly=true
+      - PruneLast=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kagent
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: kagent
+    kagent.dev/component: control-plane
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: kagent
+  sources:
+    - repoURL: https://github.com/velocityX-br/veloxity-trainings.git
+      targetRevision: main
+      path: GitOps/kagent/helm/kagent
+      helm:
+        releaseName: kagent
+        valueFiles:
+          - $values/GitOps/kagent/gitops/values/dev.yaml
+    - repoURL: https://github.com/velocityX-br/veloxity-trainings.git
+      targetRevision: main
+      ref: values
+  destination:
+    name: kagent-dev
+    namespace: kagent
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+      - PruneLast=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
