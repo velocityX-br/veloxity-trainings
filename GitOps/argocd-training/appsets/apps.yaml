@@ -94,6 +94,7 @@ spec:
         namespace: '{{.stage}}-{{.app}}'
       syncPolicy:
         automated:
+          enabled: true
           prune: true
           selfHeal: true
         syncOptions:
@@ -106,6 +107,14 @@ spec:
             factor: 2
             maxDuration: 3m
 
-  ignoreApplicationDifferences:
-    - jsonPointers:
-        - /spec/syncPolicy/automated
+  # Keep automatic sync enabled for all other charts, but temporarily suspend
+  # it for frontend and podinfo. `templatePatch` renders after `template`, so
+  # it can set the boolean field conditionally (regular Go templates only
+  # render string fields).
+  templatePatch: |
+    {{- if or (eq .app "frontend") (eq .app "podinfo") }}
+    spec:
+      syncPolicy:
+        automated:
+          enabled: false
+    {{- end }}
