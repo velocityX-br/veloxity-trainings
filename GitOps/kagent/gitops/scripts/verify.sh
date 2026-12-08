@@ -32,7 +32,7 @@ say "Argo CD Applications"
 for app in kagent-root kagent-crds kagent; do
   STATUS="$("${ARGOCD_KUBECTL[@]}" -n "${ARGOCD_NAMESPACE}" get application "${app}" \
     -o jsonpath='{.status.sync.status}{" "}{.status.health.status}' 2>/dev/null || true)"
-  printf '  %-14s %s\n' "${app}" "${status:-missing}"
+  printf '  %-14s %s\n' "${app}" "${STATUS:-missing}"
   [ "${STATUS}" = "Synced Healthy" ] || fail "${app} is not Synced/Healthy"
 done
 
@@ -46,8 +46,8 @@ for deploy in kagent-controller kagent-ui kagent-tools; do
 done
 
 say "Custom resources"
-"${TARGET_KUBECTL[@]}" get crd -o name | grep -q 'agents.api.kagent.dev' \
-  || fail "kagent Agent CRD is missing"
+CRD_LIST="$("${TARGET_KUBECTL[@]}" get crd -o name)"
+[[ "${CRD_LIST}" == *"agents.api.kagent.dev"* ]] || fail "kagent Agent CRD is missing"
 "${TARGET_KUBECTL[@]}" -n "${KAGENT_NAMESPACE}" get modelconfig default-model-config >/dev/null \
   || fail "default-model-config is missing"
 "${TARGET_KUBECTL[@]}" -n "${KAGENT_NAMESPACE}" get workerpool kagent-default >/dev/null \
