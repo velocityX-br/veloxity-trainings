@@ -399,13 +399,30 @@ controller:
   # Setting a value replaces the default probe entirely — include a handler
   # (httpGet / exec / tcpSocket / grpc) when overriding.
   # @default -- httpGet /health on port http, periodSeconds=15, initialDelaySeconds=15
-  startupProbe: {}
+  # Widened for local kind: disk-I/O spikes stall the /health response past the
+  # default 1s timeout, failing the probe and restarting an otherwise healthy
+  # controller. A longer timeout and higher failureThreshold ride out transient
+  # I/O so the controller does not crash-loop and lose its leader lease.
+  startupProbe:
+    httpGet:
+      path: /health
+      port: http
+    periodSeconds: 10
+    initialDelaySeconds: 15
+    timeoutSeconds: 6
+    failureThreshold: 20
 
   # -- Custom readiness probe for the controller container.
   # Setting a value replaces the default probe entirely — include a handler
   # (httpGet / exec / tcpSocket / grpc) when overriding.
   # @default -- httpGet /health on port http, periodSeconds=30
-  readinessProbe: {}
+  readinessProbe:
+    httpGet:
+      path: /health
+      port: http
+    periodSeconds: 30
+    timeoutSeconds: 6
+    failureThreshold: 8
 
 # -- Optional Agent Substrate WorkerPool installed by this chart. This is platform
 # capacity and is not owned by individual agents.

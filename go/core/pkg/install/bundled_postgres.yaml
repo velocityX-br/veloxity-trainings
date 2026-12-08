@@ -129,11 +129,19 @@ spec:
             command: [sh, -c, 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"']
           initialDelaySeconds: 5
           periodSeconds: 5
+          # Local kind nodes can see disk-I/O spikes that stall pg_isready past
+          # the default 1s probe timeout, killing an otherwise healthy database.
+          # Widen the timeout and failure tolerance so transient I/O does not
+          # trigger a kill/restart that cascades into controller leader loss.
+          timeoutSeconds: 6
+          failureThreshold: 8
         livenessProbe:
           exec:
             command: [sh, -c, 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"']
           initialDelaySeconds: 20
-          periodSeconds: 10
+          periodSeconds: 15
+          timeoutSeconds: 6
+          failureThreshold: 8
         resources:
           requests:
             cpu: 250m
