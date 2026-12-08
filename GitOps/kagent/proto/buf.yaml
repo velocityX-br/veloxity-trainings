@@ -1,0 +1,16 @@
+version: v2
+modules:
+  - path: .
+deps:
+  - buf.build/bufbuild/protovalidate
+  - buf.build/googleapis/googleapis
+lint:
+  use:
+    - STANDARD
+  ignore:
+    - a2a.proto
+    - api/ateapi/v1/ateapi.proto
+    - ateenv/v1alpha/guest.proto
+breaking:
+  use:
+    - FILE

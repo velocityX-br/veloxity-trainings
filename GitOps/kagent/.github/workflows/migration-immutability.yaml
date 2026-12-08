@@ -1,0 +1,62 @@
+name: Migration Immutability
+
+on:
+  pull_request:
+    branches: [main, "release/**"]
+  merge_group:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # Required status check; runs on every PR so it always reports.
+    name: migration-immutability
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Fail if any existing migration file was modified
+        env:
+          # A merge group has no base_ref; it only exposes the base branch as refs/heads/<branch>.
+          BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}
+        run: |
+          BASE=$(git merge-base HEAD "origin/${BASE_REF#refs/heads/}")
+          CHANGED=$(git diff --no-renames --name-status --diff-filter=MDR "$BASE" HEAD \
+            -- 'go/core/pkg/migrations/**/*.sql' \
+            | awk '$1 != "D" || $2 !~ /\.(up|down)\.sql$/ { print $2 }')
+
+          if [ -n "$CHANGED" ]; then
+            echo "ERROR: These migration files changed or were removed."
+            echo "Migration files are immutable once merged."
+            echo "Fix bugs with a new migration instead."
+            echo ""
+            echo "$CHANGED"
+            exit 1
+          fi
+
+          echo "OK: no existing migration files were modified."
+
+      - name: Reject non-transactional migrations
+        run: |
+          SPLIT=$(find go/core/pkg/migrations -type f \
+            \( -name '*.up.sql' -o -name '*.down.sql' \))
+
+          if [ -n "$SPLIT" ]; then
+            echo "ERROR: Legacy split migration files are not supported."
+            echo "$SPLIT"
+            exit 1
+          fi
+
+          FORBIDDEN=$(find go/core/pkg/migrations -type f -name '*.sql' \
+            -exec grep -Eil -- '^--[[:space:]]*\+goose[[:space:]]*NO[[:space:]]+TRANSACTION[[:space:]]*$' {} + || true)
+
+          if [ -n "$FORBIDDEN" ]; then
+            echo "ERROR: These migrations disable transactions."
+            echo "$FORBIDDEN"
+            exit 1
+          fi
+
+          echo "OK: all active migrations use transactions."

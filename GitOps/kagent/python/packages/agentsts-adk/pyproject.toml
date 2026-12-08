@@ -1,0 +1,42 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "agentsts-adk"
+version = "0.2.0"
+description = "Framework-specific integration points with agentsts-core"
+requires-python = ">=3.11"
+dependencies = [
+  "agentsts-core>=0.1.0",
+  "google-adk[a2a]>=2.13.0,<3",
+  "google-genai>=2.34.0,<3",
+  "google-auth>=2.62.1",
+  "httpx>=0.25.0",
+  "pydantic>=2.14.3",
+  "typing-extensions>=4.16.0",
+  "aiofiles>=24.1.0",
+  "anyio>=4.14.2",
+  "PyJWT>=2.13.0",
+]
+
+[tool.uv.sources]
+agentsts-core = {workspace = true}
+
+[project.optional-dependencies]
+test = [
+  "pytest>=9.2.0",
+  "pytest-asyncio>=1.4.1.post1",
+  "pytest-mock>=3.17.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/agentsts"]
+
+[tool.ruff]
+extend = "../../pyproject.toml"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_default_fixture_loop_scope = "function"
+asyncio_mode = "auto"

@@ -1,0 +1,49 @@
+[project]
+name = "kagent-openai"
+version = "0.1.0"
+description = "OpenAI integration for KAgent with A2A server support"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "openai>=1.72.0",
+  "openai-agents>=0.4.0",
+  "a2a-sdk>=1.1.5",
+  "kagent-core[openai-agents]>=0.1.0",
+  "kagent-proto>=0.1.0",
+  "kagent-tools>=0.1.0",
+  "httpx>=0.25.0",
+  "fastapi>=0.100.0",
+  "uvicorn>=0.20.0",
+  "pydantic>=2.0.0",
+  "typing-extensions>=4.16.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.4.1.post1",
+    "black>=23.0.0",
+    "ruff>=0.17.4",
+]
+
+[tool.uv.sources]
+kagent-core = {workspace = true}
+kagent-proto = {workspace = true}
+kagent-tools = {workspace = true}
+
+[build-system]
+requires = ["setuptools>=84.2.1", "wheel>=0.48.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/kagent"]
+
+[tool.black]
+line-length = 120
+target-version = ['py311']
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+lint.select = ["E", "F", "I", "N", "W", "UP"]
+lint.ignore = ["E501", "N803", "N806"]

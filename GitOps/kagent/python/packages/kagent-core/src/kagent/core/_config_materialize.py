@@ -1,0 +1,60 @@
+"""Materialize bootstrap configuration into the ADK working files."""
+
+import json
+import logging
+import os
+
+from ._bootstrap import load_bundle
+
+logger = logging.getLogger(__name__)
+
+# The bearer token is materialized to a fixed path outside the config dir, matching the Go ADK.
+_KAGENT_TOKEN_ENV = "KAGENT_TOKEN"
+_KAGENT_TOKEN_PATH = "/var/run/secrets/tokens/kagent-token"
+
+
+def _materialize_env_to_file(env_key: str, path: str) -> bool:
+    """Write the raw value of ``env_key`` to ``path`` (0600). Returns True if written."""
+    value = os.getenv(env_key, "").strip()
+    if not value:
+        return False
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write(value)
+    os.chmod(path, 0o600)
+    return True
+
+
+def _expand_config_env(value):
+    if isinstance(value, str) and value.startswith("__KAGENT_ENV[") and value.endswith("]__"):
+        name = value[len("__KAGENT_ENV[") : -len("]__")]
+        if name not in os.environ:
+            raise ValueError(f"required environment variable {name} is not set")
+        return os.environ[name]
+    if isinstance(value, list):
+        return [_expand_config_env(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _expand_config_env(item) for key, item in value.items()}
+    return value
+
+
+def materialize_from_bootstrap(config_dir: str) -> None:
+    """Load the immutable bundle and write the working config and Agent Card."""
+    bundle = load_bundle(os.environ["KAGENT_BOOTSTRAP_JSON"])
+    config = _expand_config_env(json.loads(bundle.config_json))
+    os.makedirs(config_dir, exist_ok=True)
+    for filename, raw in (
+        ("config.json", json.dumps(config, separators=(",", ":")).encode("utf-8")),
+        ("agent-card.json", bundle.agent_card_json),
+    ):
+        path = os.path.join(config_dir, filename)
+        with open(path, "wb") as file:
+            file.write(raw)
+        os.chmod(path, 0o600)
+    # Best-effort: the token path (/var/run/secrets/tokens) may not exist or be writable for a
+    # nonroot runtime. A missing token only degrades authenticated callbacks, so log and continue
+    # rather than crash startup.
+    try:
+        _materialize_env_to_file(_KAGENT_TOKEN_ENV, _KAGENT_TOKEN_PATH)
+    except OSError as e:
+        logger.warning("Could not materialize %s to %s: %s", _KAGENT_TOKEN_ENV, _KAGENT_TOKEN_PATH, e)

@@ -1,0 +1,44 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+/node_modules
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# build output
+/dist
+
+# testing
+/coverage
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+yarn-debug.log*
+yarn-error.log*
+
+# env files (can opt-in for committing if needed)
+.env*
+# Committed on purpose: it documents the settings, and holds no values.
+!.env.example
+
+# typescript
+*.tsbuildinfo
+
+# playwright
+/playwright-report
+/test-results
+/playwright/.cache
+
+# The saved sign-in for the live suite. A real credential — never committed.
+playwright/.auth/
+
+# Leftovers from the old Next.js UI, which this app replaced.
+/.next
+/next-env.d.ts
+/playwright/test-results

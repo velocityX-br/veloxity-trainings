@@ -1,0 +1,150 @@
+# Copyright 2025 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""
+module containing utilities for conversion between A2A Part and Google GenAI Part
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from typing import Optional
+
+from a2a import types as a2a_types
+from google.genai import types as genai_types
+from google.protobuf.json_format import MessageToDict, ParseDict
+from google.protobuf.struct_pb2 import Value
+from kagent.core.a2a import (
+    A2A_DATA_PART_METADATA_TYPE_CODE_EXECUTION_RESULT,
+    A2A_DATA_PART_METADATA_TYPE_EXECUTABLE_CODE,
+    A2A_DATA_PART_METADATA_TYPE_FUNCTION_CALL,
+    A2A_DATA_PART_METADATA_TYPE_FUNCTION_RESPONSE,
+    A2A_PART_TYPE_METADATA_KEY,
+)
+
+logger = logging.getLogger("kagent_adk." + __name__)
+
+
+def convert_a2a_part_to_genai_part(
+    a2a_part: a2a_types.Part,
+) -> Optional[genai_types.Part]:
+    """Convert an A2A Part to a Google GenAI Part."""
+    if a2a_part.HasField("text"):
+        return genai_types.Part(text=a2a_part.text)
+
+    if a2a_part.HasField("url"):
+        return genai_types.Part(
+            file_data=genai_types.FileData(file_uri=a2a_part.url, mime_type=a2a_part.media_type or None)
+        )
+
+    if a2a_part.HasField("raw"):
+        return genai_types.Part(
+            inline_data=genai_types.Blob(
+                data=bytes(a2a_part.raw),
+                mime_type=a2a_part.media_type or None,
+            )
+        )
+
+    if a2a_part.HasField("data"):
+        # Convert the Data Part to funcall and function response.
+        # This is mainly for converting human in the loop and auth request and
+        # response.
+        # TODO once A2A defined how to surface such information, migrate below
+        # logic accordingly
+        data_value = MessageToDict(a2a_part.data)
+        metadata = MessageToDict(a2a_part.metadata) if a2a_part.metadata else {}
+        if metadata and A2A_PART_TYPE_METADATA_KEY in metadata:
+            if metadata[A2A_PART_TYPE_METADATA_KEY] == A2A_DATA_PART_METADATA_TYPE_FUNCTION_CALL:
+                if isinstance(data_value, dict):
+                    return genai_types.Part(
+                        function_call=genai_types.FunctionCall.model_validate(data_value, by_alias=True)
+                    )
+            if metadata[A2A_PART_TYPE_METADATA_KEY] == A2A_DATA_PART_METADATA_TYPE_FUNCTION_RESPONSE:
+                if isinstance(data_value, dict):
+                    return genai_types.Part(
+                        function_response=genai_types.FunctionResponse.model_validate(data_value, by_alias=True)
+                    )
+            if metadata[A2A_PART_TYPE_METADATA_KEY] == A2A_DATA_PART_METADATA_TYPE_CODE_EXECUTION_RESULT:
+                if isinstance(data_value, dict):
+                    return genai_types.Part(
+                        code_execution_result=genai_types.CodeExecutionResult.model_validate(data_value, by_alias=True)
+                    )
+            if metadata[A2A_PART_TYPE_METADATA_KEY] == A2A_DATA_PART_METADATA_TYPE_EXECUTABLE_CODE:
+                if isinstance(data_value, dict):
+                    return genai_types.Part(
+                        executable_code=genai_types.ExecutableCode.model_validate(data_value, by_alias=True)
+                    )
+        return genai_types.Part(text=json.dumps(data_value))
+
+    logger.warning(
+        "Cannot convert unsupported part type: %s for A2A part: %s",
+        type(a2a_part),
+        a2a_part,
+    )
+    return None
+
+
+def convert_genai_part_to_a2a_part(
+    part: genai_types.Part,
+) -> Optional[a2a_types.Part]:
+    """Convert a Google GenAI Part to an A2A Part."""
+
+    if part.text:
+        return a2a_types.Part(text=part.text)
+
+    if part.file_data:
+        return a2a_types.Part(url=part.file_data.file_uri, media_type=part.file_data.mime_type)
+
+    if part.inline_data:
+        return a2a_types.Part(raw=part.inline_data.data, media_type=part.inline_data.mime_type)
+
+    # Convert the funcall and function response to A2A DataPart.
+    # This is mainly for converting human in the loop and auth request and
+    # response.
+    # TODO once A2A defined how to surface such information, migrate below
+    # logic accordingly
+    if part.function_call:
+        payload = part.function_call.model_dump(by_alias=True, exclude_none=True)
+        return a2a_types.Part(
+            data=ParseDict(payload, Value()),
+            metadata={A2A_PART_TYPE_METADATA_KEY: A2A_DATA_PART_METADATA_TYPE_FUNCTION_CALL},
+        )
+
+    if part.function_response:
+        payload = part.function_response.model_dump(by_alias=True, exclude_none=True)
+        return a2a_types.Part(
+            data=ParseDict(payload, Value()),
+            metadata={A2A_PART_TYPE_METADATA_KEY: A2A_DATA_PART_METADATA_TYPE_FUNCTION_RESPONSE},
+        )
+
+    if part.code_execution_result:
+        payload = part.code_execution_result.model_dump(by_alias=True, exclude_none=True)
+        return a2a_types.Part(
+            data=ParseDict(payload, Value()),
+            metadata={A2A_PART_TYPE_METADATA_KEY: A2A_DATA_PART_METADATA_TYPE_CODE_EXECUTION_RESULT},
+        )
+
+    if part.executable_code:
+        payload = part.executable_code.model_dump(by_alias=True, exclude_none=True)
+        return a2a_types.Part(
+            data=ParseDict(payload, Value()),
+            metadata={A2A_PART_TYPE_METADATA_KEY: A2A_DATA_PART_METADATA_TYPE_EXECUTABLE_CODE},
+        )
+
+    logger.warning(
+        "Cannot convert unsupported part for Google GenAI part: %s",
+        part,
+    )
+    return None
